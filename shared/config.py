@@ -1,18 +1,68 @@
 import logging
 import os
+import sys
 
 import wavelink
 from dotenv import load_dotenv
 
-# Logging
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-)
-log = logging.getLogger("orion")
+
+class _OrionFormatter(logging.Formatter):
+    """Clean, aligned console formatter with optional ANSI colors for TTY output."""
+
+    _LEVEL_MAP = {
+        logging.DEBUG: ("DEBUG", "\033[36m"),
+        logging.INFO: ("INFO ", "\033[32m"),
+        logging.WARNING: ("WARN ", "\033[33m"),
+        logging.ERROR: ("ERROR", "\033[31m"),
+        logging.CRITICAL: ("CRIT ", "\033[1;31m"),
+    }
+    _DIM = "\033[2m"
+    _RESET = "\033[0m"
+
+    def __init__(self, use_color: bool = False):
+        super().__init__(datefmt="%H:%M:%S")
+        self.use_color = use_color
+
+    def format(self, record: logging.LogRecord) -> str:
+        timestamp = self.formatTime(record, self.datefmt)
+        level_label, level_color = self._LEVEL_MAP.get(
+            record.levelno, (record.levelname[:5].ljust(5), "")
+        )
+        name = record.name.split(".")[0][:10].ljust(10)
+        message = record.getMessage()
+
+        if record.exc_info:
+            message = f"{message}\n{self.formatException(record.exc_info)}"
+
+        if self.use_color:
+            return (
+                f"{self._DIM}{timestamp}{self._RESET} │ "
+                f"{level_color}{level_label}{self._RESET} │ "
+                f"{self._DIM}{name}{self._RESET} │ {message}"
+            )
+        return f"{timestamp} | {level_label} | {name} | {message}"
+
+
+def _setup_logging() -> logging.Logger:
+    level_name = os.getenv("LOG_LEVEL", "INFO").upper()
+    level = getattr(logging, level_name, logging.INFO)
+    use_color = hasattr(sys.stdout, "isatty") and sys.stdout.isatty() and not os.getenv("NO_COLOR")
+
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(_OrionFormatter(use_color=use_color))
+
+    logging.basicConfig(level=level, handlers=[handler], force=True)
+    for noisy in ("discord", "discord.http", "discord.gateway", "wavelink"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+    return logging.getLogger("orion")
+
 
 # Environment
 load_dotenv()
+
+# Logging
+log = _setup_logging()
 
 PREFERRED_AUDIO_ENGINE = os.getenv("PREFERRED_AUDIO_ENGINE", "youtube")
 ENGINE_PROVIDER = os.getenv("ENGINE_PROVIDER", "wavelink")  # "wavelink" or "http"

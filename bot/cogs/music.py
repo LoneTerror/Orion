@@ -4,7 +4,7 @@ import wavelink
 from discord import app_commands
 from discord.ext import commands
 
-from bot.ui.controls import MusicControls, skip_feedback_label
+from bot.ui.controls import MusicControls, shuffle_player_queue, skip_feedback_label
 from bot.ui.embeds import build_queue_embed, now_playing_embed
 from engine.ai_radio import resolve_playable
 
@@ -236,6 +236,19 @@ class Music(commands.Cog):
         if not vc:
             return await interaction.response.send_message("Not connected.", ephemeral=True)
         await interaction.response.send_message(embed=build_queue_embed(vc))
+
+    @app_commands.command(name="shuffle", description="Shuffles the current queue.")
+    async def shuffle(self, interaction: discord.Interaction):
+        vc = interaction.guild.voice_client
+        if not vc:
+            return await interaction.response.send_message("Not connected.", ephemeral=True)
+        if len(vc.queue) < 2:
+            return await interaction.response.send_message(
+                "⚠️ Need at least 2 songs in the queue to shuffle.", ephemeral=True
+            )
+        await interaction.response.defer()
+        count = await shuffle_player_queue(vc, repo=self.bot.repo, guild_id=interaction.guild.id)
+        await interaction.followup.send(f"🔀 Shuffled **{count}** songs in the queue.")
 
     @app_commands.command(name="remove", description="Removes a song from the queue by position.")
     @app_commands.describe(index="Position in queue (see /queue)")

@@ -2,6 +2,8 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+from shared.config import log
+
 
 def _append_jsonl(file: str, entry: dict) -> None:
     """Append a single JSON record as a line in a JSONL file."""
@@ -21,7 +23,7 @@ def log_song(data: dict) -> None:
         "requester_name": data.get("requester_name"),
         "requester_id": data.get("requester_id"),
     }
-    print(f"[SONG] '{entry['title']}' by {entry['requester_name']}")
+    log.info(f"♪ Song: '{entry['title']}' (by {entry['requester_name']})")
     _append_jsonl("song_log.jsonl", entry)
 
 
@@ -35,5 +37,5 @@ def log_event(data: dict) -> None:
         "user_name": data.get("user_name"),
         "user_id": data.get("user_id"),
     }
-    print(f"[EVENT] {entry['user_name']} → {entry['event_type']}")
+    log.info(f"• Event: {entry['user_name']} → {entry['event_type']}")
     _append_jsonl("event_log.jsonl", entry)

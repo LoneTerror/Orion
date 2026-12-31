@@ -6,6 +6,37 @@ from db.analytics import log_event
 from db.queue_repo import QueueRepository
 from engine.lyrics import fetch_lyrics
 from shared.config import log
+from shared.models import TrackDTO
+
+
+def _playable_to_dto(track: wavelink.Playable) -> TrackDTO:
+    return TrackDTO(
+        title=track.title,
+        author=track.author,
+        uri=track.uri or "",
+        length_ms=int(track.length or 0),
+        artwork=track.artwork,
+        source=str(getattr(track, "source", "youtube")),
+        requester_name=getattr(track.extras, "requester_name", "Unknown"),
+        requester_id=getattr(track.extras, "requester_id", 0),
+        requester_mention=getattr(track.extras, "requester_mention", "Unknown"),
+    )
+
+
+async def shuffle_player_queue(
+    player: wavelink.Player,
+    repo: QueueRepository | None = None,
+    guild_id: int | None = None,
+) -> int:
+    """Shuffle the player's in-memory queue and sync the new order to SQLite."""
+    count = len(player.queue)
+    if count < 2:
+        return count
+    player.queue.shuffle()
+    if repo and guild_id is not None:
+        dtos = [_playable_to_dto(t) for t in player.queue]
+        await repo.replace_queue(guild_id, dtos)
+    return count
 
 
 def skip_feedback_label(loop_mode: str, ai_mode: bool) -> str:
@@ -153,6 +184,26 @@ class MusicControls(discord.ui.View):
         await interaction.response.send_message(
             embed=build_queue_embed(self.player), ephemeral=True
         )
+
+    @discord.ui.button(label="🔀 Shuffle", style=discord.ButtonStyle.secondary, custom_id="shuffle_btn")
+    async def shuffle_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        try:
+            if len(self.player.queue) < 2:
+                return await interaction.response.send_message(
+                    "⚠️ Need at least 2 songs in the queue to shuffle.", ephemeral=True
+                )
+            await interaction.response.defer(ephemeral=True)
+            count = await shuffle_player_queue(
+                self.player,
+                repo=self.repo,
+                guild_id=interaction.guild.id if interaction.guild else None,
+            )
+            await interaction.followup.send(
+                f"🔀 Shuffled **{count}** songs in the queue.", ephemeral=True
+            )
+            self._ev(interaction, "shuffle")
+        except Exception as e:
+            log.error(f"[shuffle_btn] {e}")
 
     @discord.ui.button(label="⏹ Disconnect", style=discord.ButtonStyle.danger, custom_id="disconnect")
     async def stop_btn(self, interaction: discord.Interaction, button: discord.ui.Button):

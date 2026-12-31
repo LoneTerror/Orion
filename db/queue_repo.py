@@ -175,6 +175,43 @@ class QueueRepository:
         async with self._lock:
             await asyncio.to_thread(_clear)
 
+    async def replace_queue(self, guild_id: int, tracks: list[TrackDTO]) -> None:
+        """Replace all queued items for a guild (e.g. after shuffling)."""
+        def _replace() -> None:
+            with self._get_conn() as conn:
+                conn.execute("DELETE FROM queue_items WHERE guild_id = ?", (guild_id,))
+                if not tracks:
+                    return
+                rows = [
+                    (
+                        guild_id,
+                        idx,
+                        t.title,
+                        t.author,
+                        t.uri,
+                        t.length_ms,
+                        t.artwork,
+                        t.source,
+                        t.stream_url,
+                        t.requester_name,
+                        t.requester_id,
+                        t.requester_mention,
+                    )
+                    for idx, t in enumerate(tracks)
+                ]
+                conn.executemany(
+                    """
+                    INSERT INTO queue_items (
+                        guild_id, position, title, author, uri, length_ms, artwork,
+                        source, stream_url, requester_name, requester_id, requester_mention
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    rows,
+                )
+
+        async with self._lock:
+            await asyncio.to_thread(_replace)
+
     async def push_history(self, guild_id: int, title: str, max_len: int = 25) -> None:
         def _push() -> None:
             with self._get_conn() as conn:
