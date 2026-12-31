@@ -1,0 +1,51 @@
+# Changelog
+
+## 2026-12-31 — Logging, Weekly DB Cleanup, Startup Script & Queue Shuffle
+
+Added operational improvements and queue shuffle support.
+
+### Changes Made
+- **Clean Console Logging (`shared/config.py`, `db/analytics.py`)**
+  - Added `_OrionFormatter` with compact `HH:MM:SS` timestamps, padded level badges, aligned logger names, and automatic ANSI colors when running in an interactive TTY (plain text when redirected or `NO_COLOR` is set).
+  - Set `discord`, `discord.http`, `discord.gateway`, and `wavelink` loggers to `WARNING` by default (configurable via `LOG_LEVEL`).
+  - Routed `log_song` and `log_event` through `log.info(...)` instead of raw `print(...)`.
+- **Weekly SQLite Cleanup (`db/cleanup.py`)**
+  - Added standalone CLI script (`python -m db.cleanup`) to prune `queue_items` and `play_history` older than 7 days (`--days`) and idle default `guild_state` rows older than 30 days (`--guild-days`).
+  - Runs `PRAGMA wal_checkpoint(TRUNCATE)` and `VACUUM` when rows are deleted, with `--dry-run`, `--db`, and `--no-vacuum` options.
+- **Container Startup Script (`start.sh`)**
+  - Added `start.sh` with `set -e`, `venv` setup/activation, `requirements.txt` installation, startup `python -m db.cleanup`, and `exec python bot.py` for clean signal handling.
+- **Queue Shuffle (`db/queue_repo.py`, `bot/ui/controls.py`, `bot/cogs/music.py`)**
+  - Added `QueueRepository.replace_queue(...)` to atomically sync shuffled queue order to SQLite.
+  - Added `shuffle_player_queue(...)` helper, the `🔀 Shuffle` button (`shuffle_btn`) in `MusicControls`, and the `/shuffle` slash command.
+
+---
+
+## 2026-12-31 — Playback & Request Latency Optimizations
+
+Reduced lag when processing `/play` requests and transitioning between tracks.
+
+### Root Causes Identified
+- **Per-query SQLite connections:** `QueueRepository` opened a new `sqlite3` connection and re-applied `PRAGMA journal_mode=WAL` / `PRAGMA synchronous=NORMAL` on every database call.
+- **Sequential `/play` pipeline:** Voice channel connection, track search, guild state lookup, SQLite `enqueue`/`pop_next`, and `interaction.followup.send` all ran sequentially before `vc.play(...)`.
+- **Blocking track lifecycle hooks:** `on_wavelink_track_end` waited for SQLite `pop_next` before starting the next track; `on_wavelink_track_start` awaited old message deletion, history persistence, and synchronous file logging before sending the Now Playing embed; AI Radio searched for the next track only after the current track ended.
+
+### Changes Made
+- **`db/queue_repo.py`**
+  - Replaced per-call `_connect()` with a persistent SQLite connection (`_get_conn()`) initialized once with `WAL` mode and `synchronous=NORMAL`.
+  - Added `close()` for clean connection teardown.
+- **`bot/cogs/music.py`**
+  - Run `voice_channel.connect(...)` and `engine.search(...)` concurrently via `asyncio.gather` when joining a voice channel.
+  - Run `vc.move_to(...)` and the move notification concurrently when switching channels.
+  - Skip redundant `get_guild_state` queries when `vc` already holds `loop_mode` and `ai_mode`.
+  - Start playback (`vc.play(...)`) immediately when idle instead of waiting for `enqueue` → `followup.send` → `pop_next`.
+  - Resolve playlist tracks concurrently and persist queued tracks to SQLite in the background.
+- **`engine/ai_radio.py`**
+  - Extracted `ai_radio_pick(...)` from `ai_radio_next(...)` so the next AI Radio track can be prefetched before the current track finishes.
+  - Prefer in-memory `player.history_buffer` before querying SQLite.
+- **`bot/cogs/events.py`**
+  - In `on_wavelink_track_end`, start `player.play(next_track)` before popping from SQLite in the background, and consume the prefetched AI Radio track (`_ai_prefetch_task`) if available.
+  - In `on_wavelink_track_start`, offload old Now Playing message deletion, `push_history`, and `log_song` to background tasks, and prefetch the next AI Radio track when `ai_mode` is enabled and the queue is empty.
+
+### Verification
+- Compiled modified modules with `.\.venv\Scripts\python.exe -m py_compile db/queue_repo.py engine/ai_radio.py bot/cogs/events.py bot/cogs/music.py` (exit code `0`).
+- Restarted the bot (`.\.venv\Scripts\python.exe bot.py`); verified login as `Orion#7307`, Lavalink connection (`lavalinkv4.serenetia.com`), and global sync of 8 slash commands.

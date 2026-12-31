@@ -1,0 +1,222 @@
+import discord
+import wavelink
+
+from bot.ui.embeds import build_queue_embed, format_now_playing_description
+from db.analytics import log_event
+from db.queue_repo import QueueRepository
+from engine.lyrics import fetch_lyrics
+from shared.config import log
+from shared.models import TrackDTO
+
+
+def _playable_to_dto(track: wavelink.Playable) -> TrackDTO:
+    return TrackDTO(
+        title=track.title,
+        author=track.author,
+        uri=track.uri or "",
+        length_ms=int(track.length or 0),
+        artwork=track.artwork,
+        source=str(getattr(track, "source", "youtube")),
+        requester_name=getattr(track.extras, "requester_name", "Unknown"),
+        requester_id=getattr(track.extras, "requester_id", 0),
+        requester_mention=getattr(track.extras, "requester_mention", "Unknown"),
+    )
+
+
+async def shuffle_player_queue(
+    player: wavelink.Player,
+    repo: QueueRepository | None = None,
+    guild_id: int | None = None,
+) -> int:
+    """Shuffle the player's in-memory queue and sync the new order to SQLite."""
+    count = len(player.queue)
+    if count < 2:
+        return count
+    player.queue.shuffle()
+    if repo and guild_id is not None:
+        dtos = [_playable_to_dto(t) for t in player.queue]
+        await repo.replace_queue(guild_id, dtos)
+    return count
+
+
+def skip_feedback_label(loop_mode: str, ai_mode: bool) -> str:
+    """Return the ephemeral feedback message for a skip action."""
+    if loop_mode == "SONG":
+        return "⏭ Skipped! (🔂 Looping Song)"
+    if loop_mode == "QUEUE":
+        return "⏭ Skipped! (🔁 Looping Queue)"
+    if ai_mode:
+        return "⏭ Skipped! (✨ AI fetching…)"
+    return "⏭ Skipped!"
+
+
+class MusicControls(discord.ui.View):
+    """Interactive playback control buttons attached to the Now Playing message."""
+
+    def __init__(self, player: wavelink.Player, repo: QueueRepository | None = None):
+        super().__init__(timeout=None)
+        self.player = player
+        self.repo = repo
+
+    def _ev(self, interaction: discord.Interaction, event: str) -> None:
+        log_event(
+            {
+                "guild_name": interaction.guild.name,
+                "guild_id": interaction.guild.id,
+                "event": event,
+                "user_name": interaction.user.name,
+                "user_id": interaction.user.id,
+            }
+        )
+
+    @discord.ui.button(label="⏸ Pause", style=discord.ButtonStyle.primary, custom_id="pause")
+    async def pause_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        try:
+            is_now_paused = not self.player.paused
+            await self.player.pause(is_now_paused)
+
+            button.label, button.style = (
+                ("▶ Resume", discord.ButtonStyle.success)
+                if is_now_paused
+                else ("⏸ Pause", discord.ButtonStyle.primary)
+            )
+
+            track = self.player.current
+            if track:
+                embed = interaction.message.embeds[0]
+                embed.description = format_now_playing_description(
+                    track, self.player.position, paused=is_now_paused
+                )
+                await interaction.response.edit_message(embed=embed, view=self)
+            else:
+                await interaction.response.edit_message(view=self)
+
+            self._ev(interaction, "pause_toggle")
+        except Exception as e:
+            log.error(f"[pause_btn] {e}")
+
+    @discord.ui.button(label="⏭ Skip", style=discord.ButtonStyle.secondary, custom_id="skip")
+    async def skip_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        try:
+            await interaction.response.defer()
+            self.player.skipping = True
+            loop_mode = getattr(self.player, "loop_mode", "OFF")
+            ai_mode = getattr(self.player, "ai_mode", False)
+
+            if self.player.queue.is_empty and loop_mode == "OFF" and not ai_mode:
+                await self.player.skip(force=True)
+                await interaction.followup.send("Queue is empty. Stopping…", ephemeral=True)
+            else:
+                await self.player.skip(force=True)
+                await interaction.followup.send(
+                    skip_feedback_label(loop_mode, ai_mode), ephemeral=True
+                )
+            self._ev(interaction, "skip")
+        except Exception as e:
+            log.error(f"[skip_btn] {e}")
+
+    @discord.ui.button(label="🔁 Loop", style=discord.ButtonStyle.secondary, custom_id="loop")
+    async def loop_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        try:
+            mode = getattr(self.player, "loop_mode", "OFF")
+            if mode in ("OFF", "QUEUE"):
+                self.player.loop_mode = "SONG"
+                button.label, button.style = "🔂 Song On", discord.ButtonStyle.success
+                self._ev(interaction, "loop_song_on")
+            else:
+                self.player.loop_mode = "OFF"
+                button.label, button.style = "🔁 Loop", discord.ButtonStyle.secondary
+                self._ev(interaction, "loop_off")
+
+            if self.repo and interaction.guild:
+                await self.repo.set_loop_mode(interaction.guild.id, self.player.loop_mode)
+            await interaction.response.edit_message(view=self)
+        except Exception as e:
+            log.error(f"[loop_btn] {e}")
+
+    @discord.ui.button(label="🤖 AI Mode", style=discord.ButtonStyle.secondary, custom_id="ai_mode")
+    async def ai_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        try:
+            enabled = not getattr(self.player, "ai_mode", False)
+            self.player.ai_mode = enabled
+            if enabled:
+                button.label, button.style = "🤖 AI On", discord.ButtonStyle.success
+                msg = (
+                    "📻 **AI Radio Enabled!** Play a song to kickstart."
+                    if self.player.queue.is_empty and not self.player.playing
+                    else "📻 **AI Radio Enabled!** I'll keep the music going endlessly."
+                )
+                self._ev(interaction, "ai_mode_on")
+            else:
+                button.label, button.style = "🤖 AI Mode", discord.ButtonStyle.secondary
+                msg = "🛑 **AI Radio Disabled.** Playback stops after queue ends."
+                self._ev(interaction, "ai_mode_off")
+
+            if self.repo and interaction.guild:
+                await self.repo.set_ai_mode(interaction.guild.id, enabled)
+            await interaction.response.edit_message(view=self)
+            await interaction.followup.send(msg, ephemeral=True)
+        except Exception as e:
+            log.error(f"[ai_btn] {e}")
+
+    @discord.ui.button(label="📝 Lyrics", style=discord.ButtonStyle.secondary, custom_id="lyrics")
+    async def lyrics_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not self.player.current:
+            return await interaction.response.send_message("❌ Nothing is playing.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        track = self.player.current
+        lyrics, source = await fetch_lyrics(track.title, track.author)
+        if lyrics:
+            for i, chunk in enumerate([lyrics[i : i + 4000] for i in range(0, len(lyrics), 4000)]):
+                embed = discord.Embed(
+                    title=f"📝 {track.title}", description=chunk, color=discord.Color.yellow()
+                )
+                if i == 0:
+                    embed.set_footer(text=f"Source: {source} • {interaction.user.name}")
+                await interaction.followup.send(embed=embed, ephemeral=True)
+        else:
+            await interaction.followup.send(
+                f"❌ No lyrics found for **{track.title}**.", ephemeral=True
+            )
+
+    @discord.ui.button(label="📜 Queue", style=discord.ButtonStyle.secondary, custom_id="queue_btn")
+    async def queue_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message(
+            embed=build_queue_embed(self.player), ephemeral=True
+        )
+
+    @discord.ui.button(label="🔀 Shuffle", style=discord.ButtonStyle.secondary, custom_id="shuffle_btn")
+    async def shuffle_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        try:
+            if len(self.player.queue) < 2:
+                return await interaction.response.send_message(
+                    "⚠️ Need at least 2 songs in the queue to shuffle.", ephemeral=True
+                )
+            await interaction.response.defer(ephemeral=True)
+            count = await shuffle_player_queue(
+                self.player,
+                repo=self.repo,
+                guild_id=interaction.guild.id if interaction.guild else None,
+            )
+            await interaction.followup.send(
+                f"🔀 Shuffled **{count}** songs in the queue.", ephemeral=True
+            )
+            self._ev(interaction, "shuffle")
+        except Exception as e:
+            log.error(f"[shuffle_btn] {e}")
+
+    @discord.ui.button(label="⏹ Disconnect", style=discord.ButtonStyle.danger, custom_id="disconnect")
+    async def stop_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        try:
+            await interaction.response.defer()
+            try:
+                await interaction.message.delete()
+            except Exception:
+                pass
+            if self.repo and interaction.guild:
+                await self.repo.clear_queue(interaction.guild.id)
+            await self.player.disconnect()
+            await interaction.channel.send("Disconnected.")
+            self._ev(interaction, "disconnect")
+        except Exception as e:
+            log.error(f"[stop_btn] {e}")

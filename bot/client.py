@@ -1,0 +1,62 @@
+import asyncio
+import discord
+import wavelink
+from discord.ext import commands
+
+from bot.cogs.events import WavelinkEvents
+from bot.cogs.music import Music
+from db.queue_repo import QueueRepository
+from engine import create_engine
+from engine.base import MusicEngine
+from shared.config import DB_PATH, build_lavalink_nodes, log
+
+
+class Orion(commands.Bot):
+    """Main Discord bot client wiring the pluggable MusicEngine, QueueRepository, and Cogs."""
+
+    def __init__(self, engine: MusicEngine | None = None, repo: QueueRepository | None = None):
+        intents = discord.Intents.default()
+        intents.message_content = True
+        intents.voice_states = True  # Explicitly required for Voice functionality
+        super().__init__(command_prefix=" ", intents=intents)
+        self.engine: MusicEngine = engine or create_engine()
+        self.repo: QueueRepository = repo or QueueRepository(DB_PATH)
+
+    async def setup_hook(self) -> None:
+        await self.repo.init()
+        log.info(f"Queue DB initialized at {self.repo.db_path}")
+
+        nodes = build_lavalink_nodes()
+        log.info(f"Connecting to {len(nodes)} Lavalink node(s)…")
+
+        try:
+            await wavelink.Pool.connect(client=self, nodes=nodes)
+        except Exception as e:
+            log.error(f"Lavalink connect error: {e}")
+
+        await self.add_cog(WavelinkEvents(self))
+        await self.add_cog(Music(self))
+
+    async def close(self) -> None:
+        log.info("Initiating graceful shutdown...")
+
+        for node in wavelink.Pool.nodes.values():
+            try:
+                log.info(f"Closing Lavalink node: {node.identifier}")
+                await node.close()
+            except Exception as e:
+                log.warning(f"Error closing node {node.identifier}: {e}")
+
+        log.info("Closing Discord connection...")
+        await super().close()
+
+        # Flush TCP buffer so Wavelink and Discord sessions close cleanly
+        await asyncio.sleep(0.25)
+
+    async def on_ready(self) -> None:
+        log.info(f"Logged in as {self.user} (ID: {self.user.id})")
+        try:
+            synced = await self.tree.sync()
+            log.info(f"Slash commands synced globally: {len(synced)} commands.")
+        except Exception as e:
+            log.error(f"Failed to sync commands: {e}")

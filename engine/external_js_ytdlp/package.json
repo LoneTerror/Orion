@@ -1,0 +1,10 @@
+{
+  "name": "orion-js-ytdlp-engine",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pluggable Node.js yt-dlp music engine for Orion with JS runtime challenge support",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}
