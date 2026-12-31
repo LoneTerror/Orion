@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-12-31 — Logging, Weekly DB Cleanup, Startup Script & Queue Shuffle
+
+Added operational improvements and queue shuffle support.
+
+### Changes Made
+- **Clean Console Logging (`shared/config.py`, `db/analytics.py`)**
+  - Added `_OrionFormatter` with compact `HH:MM:SS` timestamps, padded level badges, aligned logger names, and automatic ANSI colors when running in an interactive TTY (plain text when redirected or `NO_COLOR` is set).
+  - Set `discord`, `discord.http`, `discord.gateway`, and `wavelink` loggers to `WARNING` by default (configurable via `LOG_LEVEL`).
+  - Routed `log_song` and `log_event` through `log.info(...)` instead of raw `print(...)`.
+- **Weekly SQLite Cleanup (`db/cleanup.py`)**
+  - Added standalone CLI script (`python -m db.cleanup`) to prune `queue_items` and `play_history` older than 7 days (`--days`) and idle default `guild_state` rows older than 30 days (`--guild-days`).
+  - Runs `PRAGMA wal_checkpoint(TRUNCATE)` and `VACUUM` when rows are deleted, with `--dry-run`, `--db`, and `--no-vacuum` options.
+- **Container Startup Script (`start.sh`)**
+  - Added `start.sh` with `set -e`, `venv` setup/activation, `requirements.txt` installation, startup `python -m db.cleanup`, and `exec python bot.py` for clean signal handling.
+- **Queue Shuffle (`db/queue_repo.py`, `bot/ui/controls.py`, `bot/cogs/music.py`)**
+  - Added `QueueRepository.replace_queue(...)` to atomically sync shuffled queue order to SQLite.
+  - Added `shuffle_player_queue(...)` helper, the `🔀 Shuffle` button (`shuffle_btn`) in `MusicControls`, and the `/shuffle` slash command.
+
+---
+
 ## 2026-12-31 — Playback & Request Latency Optimizations
 
 Reduced lag when processing `/play` requests and transitioning between tracks.
