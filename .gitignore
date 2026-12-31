@@ -7,3 +7,4 @@ __pycache__/
 *.db-wal
 *.jsonl
 start.sh
+CHANGELOG_STARTUP.md
