@@ -47,6 +47,21 @@ async def shuffle_player_queue(
     return count
 
 
+async def clear_player_queue(
+    player: wavelink.Player,
+    repo: QueueRepository | None = None,
+    guild_id: int | None = None,
+) -> int:
+    """Clear the player's in-memory queue and SQLite queue, returning cleared count."""
+    count = len(player.queue)
+    if count == 0:
+        return 0
+    player.queue.clear()
+    if repo and guild_id is not None:
+        await repo.clear_queue(guild_id)
+    return count
+
+
 FILTER_PRESETS: dict[str, str] = {
     "off": "Off (Reset)",
     "bassboost": "Bass Boost",
@@ -489,8 +504,9 @@ class MusicControls(discord.ui.View):
 
     @discord.ui.button(label="📜 Queue", style=discord.ButtonStyle.secondary, custom_id="queue_btn")
     async def queue_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        view = QueueView(self.player, repo=self.repo)
         await interaction.response.send_message(
-            embed=build_queue_embed(self.player), ephemeral=True
+            embed=build_queue_embed(self.player), view=view, ephemeral=True
         )
 
     @discord.ui.button(label="🔀 Shuffle", style=discord.ButtonStyle.secondary, custom_id="shuffle_btn")
@@ -709,3 +725,34 @@ class SongInfoView(discord.ui.View):
         await interaction.followup.send(
             f"📻 Queued similar track: **{playable.title}**", ephemeral=True
         )
+
+
+class QueueView(discord.ui.View):
+    """Queue embed view with a Clear Queue button."""
+
+    def __init__(self, player: wavelink.Player, repo: QueueRepository | None = None):
+        super().__init__(timeout=120)
+        self.player = player
+        self.repo = repo
+        for child in self.children:
+            if isinstance(child, discord.ui.Button):
+                child.disabled = player.queue.is_empty
+
+    @discord.ui.button(label="🧹 Clear Queue", style=discord.ButtonStyle.danger)
+    async def clear_queue_btn(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        count = await clear_player_queue(
+            self.player,
+            repo=self.repo,
+            guild_id=interaction.guild.id if interaction.guild else None,
+        )
+        button.disabled = True
+        await interaction.response.edit_message(
+            embed=build_queue_embed(self.player), view=self
+        )
+        if count:
+            unit = "song" if count == 1 else "songs"
+            await interaction.followup.send(
+                f"🧹 Cleared **{count}** {unit} from the queue.", ephemeral=True
+            )
