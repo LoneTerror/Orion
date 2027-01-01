@@ -64,3 +64,4 @@ class GuildState:
     guild_id: int
     loop_mode: str = "OFF"  # OFF | SONG | QUEUE
     ai_mode: bool = False
+    stay_247: bool = False

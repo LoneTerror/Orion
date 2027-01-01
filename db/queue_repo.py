@@ -38,6 +38,12 @@ class QueueRepository:
             conn = self._get_conn()
             with conn:
                 conn.executescript(schema)
+                try:
+                    conn.execute(
+                        "ALTER TABLE guild_state ADD COLUMN stay_247 INTEGER NOT NULL DEFAULT 0"
+                    )
+                except sqlite3.OperationalError:
+                    pass
 
         async with self._lock:
             await asyncio.to_thread(_init)
@@ -45,7 +51,7 @@ class QueueRepository:
     async def get_guild_state(self, guild_id: int) -> GuildState:
         def _get() -> GuildState:
             row = self._get_conn().execute(
-                "SELECT guild_id, loop_mode, ai_mode FROM guild_state WHERE guild_id = ?",
+                "SELECT guild_id, loop_mode, ai_mode, stay_247 FROM guild_state WHERE guild_id = ?",
                 (guild_id,),
             ).fetchone()
             if not row:
@@ -54,6 +60,7 @@ class QueueRepository:
                 guild_id=row["guild_id"],
                 loop_mode=row["loop_mode"],
                 ai_mode=bool(row["ai_mode"]),
+                stay_247=bool(row["stay_247"]),
             )
 
         async with self._lock:
@@ -88,6 +95,23 @@ class QueueRepository:
                         updated_at = excluded.updated_at
                     """,
                     (guild_id, int(ai_mode)),
+                )
+
+        async with self._lock:
+            await asyncio.to_thread(_set)
+
+    async def set_stay_247(self, guild_id: int, stay_247: bool) -> None:
+        def _set() -> None:
+            with self._get_conn() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO guild_state (guild_id, stay_247, updated_at)
+                    VALUES (?, ?, datetime('now'))
+                    ON CONFLICT(guild_id) DO UPDATE SET
+                        stay_247 = excluded.stay_247,
+                        updated_at = excluded.updated_at
+                    """,
+                    (guild_id, int(stay_247)),
                 )
 
         async with self._lock:
