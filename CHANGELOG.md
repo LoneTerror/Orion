@@ -1,5 +1,24 @@
 # Changelog
 
+## 2027-01-01 — Sleep Timer (`/timer`)
+
+Added a playback sleep timer so users can automatically stop playback and disconnect the bot after a set duration.
+
+### Changes Made
+- **Sleep Timer Command Group (`bot/cogs/music.py`)**
+  - Added `/timer set <minutes>` (`1–1440` minutes) to schedule an automatic disconnect with a live Discord relative countdown (`<t:...:R>`). Setting a new timer replaces any existing one.
+  - Added `/timer status` to display the remaining time (`Xh Ym Zs`) on the active timer.
+  - Added `/timer cancel` to cancel an active sleep timer.
+  - Added `_sleep_timer_worker(...)` to cancel background tasks, delete the Now Playing message, clear the guild queue in SQLite, disconnect from voice, and notify the channel when the timer expires.
+- **Timer Cleanup on Disconnect (`bot/ui/controls.py`, `bot/cogs/music.py`)**
+  - Added `cancel_sleep_timer(player)` helper in `bot/ui/controls.py` and wired it into both `/disconnect` and `MusicControls.stop_btn` (`⏹ Disconnect`) so manual disconnects cleanly cancel any active timer.
+
+### Verification
+- Compiled modified modules with `py_compile` on `bot/ui/controls.py` and `bot/cogs/music.py` (exit code `0`).
+- Verified `_sleep_timer_worker` expiration cleanup and `cancel_sleep_timer` behavior with mocked async tests (`TIMER CHECKS PASSED`).
+
+---
+
 ## 2026-12-31 — Logging, Weekly DB Cleanup, Startup Script & Queue Shuffle
 
 Added operational improvements and queue shuffle support.
