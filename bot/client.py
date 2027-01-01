@@ -68,6 +68,10 @@ class Orion(commands.Bot):
                     log.warning(
                         f"[Lavalink] Node {candidate.identifier} failed: {e}"
                     )
+                    try:
+                        await candidate.close()
+                    except Exception:
+                        pass
                     continue
 
                 if any(
