@@ -249,7 +249,7 @@ async def refresh_now_playing_message(
             active_filter=getattr(player, "active_filter", "off"),
             sleep_timer_unix=getattr(player, "_sleep_timer_ends_unix", None),
             synced_lyrics=getattr(player, "_synced_lyrics", None),
-            live_lyrics=getattr(player, "live_lyrics", False),
+            live_lyrics=getattr(player, "live_lyrics", True),
         )
         view = MusicControls(player, repo=repo)
         if getattr(player, "loop_mode", "OFF") == "SONG":
@@ -385,7 +385,7 @@ class MusicControls(discord.ui.View):
                     active_filter=getattr(self.player, "active_filter", "off"),
                     sleep_timer_unix=getattr(self.player, "_sleep_timer_ends_unix", None),
                     synced_lyrics=getattr(self.player, "_synced_lyrics", None),
-                    live_lyrics=getattr(self.player, "live_lyrics", False),
+                    live_lyrics=getattr(self.player, "live_lyrics", True),
                 )
                 await interaction.response.edit_message(embed=embed, view=self)
             else:
@@ -598,7 +598,7 @@ class MusicControls(discord.ui.View):
                     active_filter=chosen,
                     sleep_timer_unix=getattr(self.player, "_sleep_timer_ends_unix", None),
                     synced_lyrics=getattr(self.player, "_synced_lyrics", None),
-                    live_lyrics=getattr(self.player, "live_lyrics", False),
+                    live_lyrics=getattr(self.player, "live_lyrics", True),
                 )
                 await interaction.message.edit(embed=embed, view=self)
             elif interaction.message:
@@ -669,7 +669,7 @@ class LiveLyricsToggleView(discord.ui.View):
         self._sync_button()
 
     def _sync_button(self) -> None:
-        enabled = getattr(self.player, "live_lyrics", False)
+        enabled = getattr(self.player, "live_lyrics", True)
         for child in self.children:
             if isinstance(child, discord.ui.Button):
                 if enabled:
@@ -679,9 +679,9 @@ class LiveLyricsToggleView(discord.ui.View):
                     child.label = "🎙️ Live Sync: OFF"
                     child.style = discord.ButtonStyle.secondary
 
-    @discord.ui.button(label="🎙️ Live Sync: OFF", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="🎙️ Live Sync: ON", style=discord.ButtonStyle.success)
     async def toggle_live(self, interaction: discord.Interaction, button: discord.ui.Button):
-        self.player.live_lyrics = not getattr(self.player, "live_lyrics", False)
+        self.player.live_lyrics = not getattr(self.player, "live_lyrics", True)
         self._sync_button()
         await interaction.response.edit_message(view=self)
         await refresh_now_playing_message(self.player, repo=self.repo)

@@ -45,6 +45,8 @@ class WavelinkEvents(commands.Cog):
             player.loop_mode = "OFF"
         if not hasattr(player, "ai_mode"):
             player.ai_mode = False
+        if not hasattr(player, "live_lyrics"):
+            player.live_lyrics = True
         if not hasattr(player, "history_buffer"):
             player.history_buffer = []
         player.skipping = False
@@ -91,6 +93,7 @@ class WavelinkEvents(commands.Cog):
             track,
             active_filter=getattr(player, "active_filter", "off"),
             sleep_timer_unix=getattr(player, "_sleep_timer_ends_unix", None),
+            live_lyrics=player.live_lyrics,
         )
         view = MusicControls(player, repo=self.bot.repo)
         if player.loop_mode == "SONG":
@@ -109,7 +112,7 @@ class WavelinkEvents(commands.Cog):
             player.progress_task = self.bot.loop.create_task(update_progress_task(player))
 
         self.bot.loop.create_task(set_playing_status(self.bot, player, track))
-        if getattr(player, "live_lyrics", False):
+        if player.live_lyrics:
             async def _load_synced_for_track() -> None:
                 synced = await fetch_synced_lyrics(track.title, track.author)
                 if synced and player.current is track:
