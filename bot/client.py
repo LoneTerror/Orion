@@ -23,18 +23,71 @@ class Orion(commands.Bot):
         self.engine: MusicEngine = engine or create_engine()
         self.repo: QueueRepository = repo or QueueRepository(DB_PATH)
         self.web_viewer: WebViewer | None = WebViewer(self) if WEB_ENABLED else None
+        self._lavalink_lock = asyncio.Lock()
+        self._lavalink_node_index = 0
+
+    async def ensure_lavalink_connected(self) -> bool:
+        """Ensure a Lavalink node is CONNECTED, auto-switching across configured nodes."""
+        if any(
+            node.status is wavelink.NodeStatus.CONNECTED
+            for node in wavelink.Pool.nodes.values()
+        ):
+            return True
+
+        async with self._lavalink_lock:
+            if any(
+                node.status is wavelink.NodeStatus.CONNECTED
+                for node in wavelink.Pool.nodes.values()
+            ):
+                return True
+
+            candidates = build_lavalink_nodes()
+            if not candidates:
+                return False
+
+            total = len(candidates)
+            start_idx = self._lavalink_node_index % total
+            ordered = candidates[start_idx:] + candidates[:start_idx]
+
+            for offset, candidate in enumerate(ordered):
+                for node in list(wavelink.Pool.nodes.values()):
+                    try:
+                        await node.close()
+                    except Exception:
+                        pass
+
+                try:
+                    log.info(
+                        f"[Lavalink] Trying node {candidate.identifier} ({candidate.uri})…"
+                    )
+                    await asyncio.wait_for(
+                        wavelink.Pool.connect(client=self, nodes=[candidate]),
+                        timeout=8.0,
+                    )
+                except Exception as e:
+                    log.warning(
+                        f"[Lavalink] Node {candidate.identifier} failed: {e}"
+                    )
+                    continue
+
+                if any(
+                    node.status is wavelink.NodeStatus.CONNECTED
+                    for node in wavelink.Pool.nodes.values()
+                ):
+                    self._lavalink_node_index = (start_idx + offset + 1) % total
+                    log.info(f"[Lavalink] Active node → {candidate.identifier}")
+                    return True
+
+            self._lavalink_node_index = (start_idx + 1) % total
+            return False
 
     async def setup_hook(self) -> None:
         await self.repo.init()
         log.info(f"Queue DB initialized at {self.repo.db_path}")
 
         nodes = build_lavalink_nodes()
-        log.info(f"Connecting to {len(nodes)} Lavalink node(s)…")
-
-        try:
-            await wavelink.Pool.connect(client=self, nodes=nodes)
-        except Exception as e:
-            log.error(f"Lavalink connect error: {e}")
+        log.info(f"Connecting to {len(nodes)} configured Lavalink node(s)…")
+        await self.ensure_lavalink_connected()
 
         await self.add_cog(WavelinkEvents(self))
         await self.add_cog(Music(self))

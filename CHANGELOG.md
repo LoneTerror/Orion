@@ -5,6 +5,9 @@
 Added real-time LRC synced lyrics in the Now Playing embed (and web viewer) plus a detailed Track Info embed with a "Play Similar" button.
 
 ### Changes Made
+- **Auto-Switch Lavalink Nodes (`bot/client.py`, `bot/cogs/events.py`, `bot/cogs/music.py`)**
+  - Updated `Orion.ensure_lavalink_connected()` to rotate through configured `LAVALINK_NODE_1..N` nodes with an 8s timeout per node, automatically switching to the next healthy node if one fails.
+  - Added `on_wavelink_node_disconnected` listener in `bot/cogs/events.py` to trigger automatic failover when an active node drops, and pre-checked `ensure_lavalink_connected()` in `/play`.
 - **Clear Queue (`bot/cogs/music.py`, `bot/ui/controls.py`)**
   - Added `/clear` slash command and a `🧹 Clear Queue` button (`QueueView`) on `/queue` and the Now Playing `📜 Queue` button, backed by `clear_player_queue(...)` to clear both the in-memory and SQLite queues.
 - **Live Synced Lyrics (`engine/lyrics.py`, `bot/ui/embeds.py`, `bot/ui/controls.py`, `bot/cogs/events.py`, `web/server.py`)**
