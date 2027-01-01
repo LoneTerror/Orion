@@ -152,6 +152,25 @@ class WavelinkEvents(commands.Cog):
 
             if was_skipped:
                 player.skipping = False
+                player._last_real_track = payload.track
+                if (
+                    ai_mode
+                    and player.queue.is_empty
+                    and self.bot.user
+                    and (
+                        getattr(player, "_ai_prefetch_task", None) is None
+                        or player._ai_prefetch_task.done()
+                    )
+                ):
+                    player._ai_prefetch_task = self.bot.loop.create_task(
+                        ai_radio_pick(
+                            player,
+                            payload.track,
+                            self.bot.user.id,
+                            self.bot.engine,
+                            self.bot.repo,
+                        )
+                    )
                 sfx = await self._get_skip_sfx_track()
                 if sfx is not None:
                     try:
@@ -182,9 +201,11 @@ class WavelinkEvents(commands.Cog):
                 except Exception:
                     pass
 
+            seed_track = getattr(player, "_last_real_track", None) or payload.track
+            player._last_real_track = None
             await ai_radio_next(
                 player,
-                payload.track,
+                seed_track,
                 self.bot.user.id,
                 self.bot.engine,
                 self.bot.repo,
