@@ -7,11 +7,13 @@ from discord.ext import commands
 
 from bot.ui.controls import (
     MusicControls,
+    QueueView,
     SongInfoView,
     TimerView,
     apply_filter_preset,
     cancel_alone_timer,
     cancel_sleep_timer,
+    clear_player_queue,
     clear_playing_status,
     refresh_now_playing_message,
     shuffle_player_queue,
@@ -301,7 +303,25 @@ class Music(commands.Cog):
         vc = interaction.guild.voice_client
         if not vc:
             return await interaction.response.send_message("Not connected.", ephemeral=True)
-        await interaction.response.send_message(embed=build_queue_embed(vc))
+        await interaction.response.send_message(
+            embed=build_queue_embed(vc),
+            view=QueueView(vc, repo=self.bot.repo),
+        )
+
+    @app_commands.command(name="clear", description="Clears all songs from the queue.")
+    async def clear(self, interaction: discord.Interaction):
+        vc = interaction.guild.voice_client
+        if not vc:
+            return await interaction.response.send_message("Not connected.", ephemeral=True)
+        if vc.queue.is_empty:
+            return await interaction.response.send_message(
+                "Queue is already empty.", ephemeral=True
+            )
+        count = await clear_player_queue(
+            vc, repo=self.bot.repo, guild_id=interaction.guild.id
+        )
+        unit = "song" if count == 1 else "songs"
+        await interaction.response.send_message(f"🧹 Cleared **{count}** {unit} from the queue.")
 
     @app_commands.command(name="shuffle", description="Shuffles the current queue.")
     async def shuffle(self, interaction: discord.Interaction):

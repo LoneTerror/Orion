@@ -5,9 +5,11 @@
 Added real-time LRC synced lyrics in the Now Playing embed (and web viewer) plus a detailed Track Info embed with a "Play Similar" button.
 
 ### Changes Made
+- **Clear Queue (`bot/cogs/music.py`, `bot/ui/controls.py`)**
+  - Added `/clear` slash command and a `🧹 Clear Queue` button (`QueueView`) on `/queue` and the Now Playing `📜 Queue` button, backed by `clear_player_queue(...)` to clear both the in-memory and SQLite queues.
 - **Live Synced Lyrics (`engine/lyrics.py`, `bot/ui/embeds.py`, `bot/ui/controls.py`, `bot/cogs/events.py`, `web/server.py`)**
   - Added `parse_lrc(...)`, `get_synced_line_window(...)`, and `fetch_synced_lyrics(...)` using LRCLIB's `syncedLyrics` field.
-  - Added `LiveLyricsToggleView` (`🎙️ Live Sync: ON/OFF`) on the `📝 Lyrics` response; when enabled, the Now Playing embed refreshes every 3 seconds showing the previous, current (`▶`), and next lyric lines, and auto-loads synced lyrics on subsequent tracks.
+  - Added `LiveLyricsToggleView` (`🎙️ Live Sync: ON/OFF`) on the `📝 Lyrics` response; live synced lyrics are **enabled by default** on every track so the Now Playing embed automatically refreshes every 3 seconds showing the previous, current (`▶`), and next lyric lines.
   - Exposed the current synced lyric line (`current.lyric`) in `WebViewer` (`/` and `/api/status`).
 - **Track Info & Album Details (`bot/ui/embeds.py`, `bot/ui/controls.py`, `bot/cogs/music.py`)**
   - Added `build_song_info_embed(...)`, `SongInfoView` (with `📻 Play Similar`), the `ℹ️ Info` button (`info_btn`) on `MusicControls`, and the `/songinfo` slash command.

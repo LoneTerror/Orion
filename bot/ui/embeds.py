@@ -30,7 +30,7 @@ def format_now_playing_description(
     active_filter: str = "off",
     sleep_timer_unix: int | None = None,
     synced_lyrics: list[tuple[int, str]] | None = None,
-    live_lyrics: bool = False,
+    live_lyrics: bool = True,
 ) -> str:
     """Build the description text for the Now Playing embed."""
     requester = getattr(track.extras, "requester_mention", "Unknown")
@@ -78,7 +78,7 @@ def now_playing_embed(
     active_filter: str = "off",
     sleep_timer_unix: int | None = None,
     synced_lyrics: list[tuple[int, str]] | None = None,
-    live_lyrics: bool = False,
+    live_lyrics: bool = True,
 ) -> discord.Embed:
     """Create the Now Playing embed for a track."""
     embed = discord.Embed(
@@ -211,7 +211,7 @@ async def update_progress_task(player: wavelink.Player) -> None:
                 continue
 
             ticks += 1
-            interval = 3 if getattr(player, "live_lyrics", False) and getattr(player, "_synced_lyrics", None) else 5
+            interval = 3 if getattr(player, "live_lyrics", True) and getattr(player, "_synced_lyrics", None) else 5
             if ticks % interval == 0:
                 msg = getattr(player, "last_msg", None)
                 if not msg:
@@ -224,7 +224,7 @@ async def update_progress_task(player: wavelink.Player) -> None:
                     active_filter=getattr(player, "active_filter", "off"),
                     sleep_timer_unix=getattr(player, "_sleep_timer_ends_unix", None),
                     synced_lyrics=getattr(player, "_synced_lyrics", None),
-                    live_lyrics=getattr(player, "live_lyrics", False),
+                    live_lyrics=getattr(player, "live_lyrics", True),
                 )
                 try:
                     embed = msg.embeds[0]

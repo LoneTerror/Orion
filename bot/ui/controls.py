@@ -47,6 +47,21 @@ async def shuffle_player_queue(
     return count
 
 
+async def clear_player_queue(
+    player: wavelink.Player,
+    repo: QueueRepository | None = None,
+    guild_id: int | None = None,
+) -> int:
+    """Clear the player's in-memory queue and SQLite queue, returning cleared count."""
+    count = len(player.queue)
+    if count == 0:
+        return 0
+    player.queue.clear()
+    if repo and guild_id is not None:
+        await repo.clear_queue(guild_id)
+    return count
+
+
 FILTER_PRESETS: dict[str, str] = {
     "off": "Off (Reset)",
     "bassboost": "Bass Boost",
@@ -234,7 +249,7 @@ async def refresh_now_playing_message(
             active_filter=getattr(player, "active_filter", "off"),
             sleep_timer_unix=getattr(player, "_sleep_timer_ends_unix", None),
             synced_lyrics=getattr(player, "_synced_lyrics", None),
-            live_lyrics=getattr(player, "live_lyrics", False),
+            live_lyrics=getattr(player, "live_lyrics", True),
         )
         view = MusicControls(player, repo=repo)
         if getattr(player, "loop_mode", "OFF") == "SONG":
@@ -370,7 +385,7 @@ class MusicControls(discord.ui.View):
                     active_filter=getattr(self.player, "active_filter", "off"),
                     sleep_timer_unix=getattr(self.player, "_sleep_timer_ends_unix", None),
                     synced_lyrics=getattr(self.player, "_synced_lyrics", None),
-                    live_lyrics=getattr(self.player, "live_lyrics", False),
+                    live_lyrics=getattr(self.player, "live_lyrics", True),
                 )
                 await interaction.response.edit_message(embed=embed, view=self)
             else:
@@ -489,8 +504,9 @@ class MusicControls(discord.ui.View):
 
     @discord.ui.button(label="📜 Queue", style=discord.ButtonStyle.secondary, custom_id="queue_btn")
     async def queue_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        view = QueueView(self.player, repo=self.repo)
         await interaction.response.send_message(
-            embed=build_queue_embed(self.player), ephemeral=True
+            embed=build_queue_embed(self.player), view=view, ephemeral=True
         )
 
     @discord.ui.button(label="🔀 Shuffle", style=discord.ButtonStyle.secondary, custom_id="shuffle_btn")
@@ -582,7 +598,7 @@ class MusicControls(discord.ui.View):
                     active_filter=chosen,
                     sleep_timer_unix=getattr(self.player, "_sleep_timer_ends_unix", None),
                     synced_lyrics=getattr(self.player, "_synced_lyrics", None),
-                    live_lyrics=getattr(self.player, "live_lyrics", False),
+                    live_lyrics=getattr(self.player, "live_lyrics", True),
                 )
                 await interaction.message.edit(embed=embed, view=self)
             elif interaction.message:
@@ -653,7 +669,7 @@ class LiveLyricsToggleView(discord.ui.View):
         self._sync_button()
 
     def _sync_button(self) -> None:
-        enabled = getattr(self.player, "live_lyrics", False)
+        enabled = getattr(self.player, "live_lyrics", True)
         for child in self.children:
             if isinstance(child, discord.ui.Button):
                 if enabled:
@@ -663,9 +679,9 @@ class LiveLyricsToggleView(discord.ui.View):
                     child.label = "🎙️ Live Sync: OFF"
                     child.style = discord.ButtonStyle.secondary
 
-    @discord.ui.button(label="🎙️ Live Sync: OFF", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="🎙️ Live Sync: ON", style=discord.ButtonStyle.success)
     async def toggle_live(self, interaction: discord.Interaction, button: discord.ui.Button):
-        self.player.live_lyrics = not getattr(self.player, "live_lyrics", False)
+        self.player.live_lyrics = not getattr(self.player, "live_lyrics", True)
         self._sync_button()
         await interaction.response.edit_message(view=self)
         await refresh_now_playing_message(self.player, repo=self.repo)
@@ -709,3 +725,34 @@ class SongInfoView(discord.ui.View):
         await interaction.followup.send(
             f"📻 Queued similar track: **{playable.title}**", ephemeral=True
         )
+
+
+class QueueView(discord.ui.View):
+    """Queue embed view with a Clear Queue button."""
+
+    def __init__(self, player: wavelink.Player, repo: QueueRepository | None = None):
+        super().__init__(timeout=120)
+        self.player = player
+        self.repo = repo
+        for child in self.children:
+            if isinstance(child, discord.ui.Button):
+                child.disabled = player.queue.is_empty
+
+    @discord.ui.button(label="🧹 Clear Queue", style=discord.ButtonStyle.danger)
+    async def clear_queue_btn(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        count = await clear_player_queue(
+            self.player,
+            repo=self.repo,
+            guild_id=interaction.guild.id if interaction.guild else None,
+        )
+        button.disabled = True
+        await interaction.response.edit_message(
+            embed=build_queue_embed(self.player), view=self
+        )
+        if count:
+            unit = "song" if count == 1 else "songs"
+            await interaction.followup.send(
+                f"🧹 Cleared **{count}** {unit} from the queue.", ephemeral=True
+            )

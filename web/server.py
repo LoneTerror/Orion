@@ -185,7 +185,7 @@ class WebViewer:
                 pos_ms = int(vc.position or 0)
                 synced = getattr(vc, "_synced_lyrics", None)
                 curr_lyric = None
-                if getattr(vc, "live_lyrics", False) and synced:
+                if getattr(vc, "live_lyrics", True) and synced:
                     _, curr_lyric, _ = get_synced_line_window(synced, pos_ms)
                 current = {
                     "title": vc.current.title,
