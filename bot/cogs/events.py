@@ -85,7 +85,9 @@ class WavelinkEvents(commands.Cog):
         )
 
         embed = now_playing_embed(
-            track, active_filter=getattr(player, "active_filter", "off")
+            track,
+            active_filter=getattr(player, "active_filter", "off"),
+            sleep_timer_unix=getattr(player, "_sleep_timer_ends_unix", None),
         )
         view = MusicControls(player, repo=self.bot.repo)
         if player.loop_mode == "SONG":
