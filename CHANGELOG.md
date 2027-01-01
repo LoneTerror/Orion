@@ -6,8 +6,9 @@ Added real-time Lavalink audio filter presets, automatic disconnect when a voice
 
 ### Changes Made
 - **Real-Time Audio Filters (`bot/cogs/music.py`, `bot/ui/controls.py`, `bot/ui/embeds.py`, `bot/cogs/events.py`)**
-  - Added `/filter <preset>` and an interactive `🎛️ Audio Filter` dropdown (`filter_select`) directly in the Now Playing embed (`MusicControls`) with `Off (Reset)`, `Bass Boost`, `Nightcore`, `Vaporwave`, `8D`, and `Karaoke` presets applied via `apply_filter_preset(...)` (`wavelink.Filters` + `seek=True`).
+  - Added `/filter <preset>` and an interactive `🎛️ Audio Filter` dropdown (`filter_select`) directly in the Now Playing embed (`MusicControls`) with `Off (Reset)`, `Bass Boost`, `Treble Boost`, `Pop`, `Rock`, `Classical`, `Lo-Fi`, `Slowed`, `Nightcore`, `Vaporwave`, `8D`, and `Karaoke` presets applied via `apply_filter_preset(...)` (`wavelink.Filters`).
   - Displayed the active filter in the Now Playing embed description and synced the dropdown selection across track transitions.
+  - Applied filters with default `seek=False` in `player.set_filters(filters)` to prevent audio stutter/repetition when switching presets.
 - **Persistent `/247` Mode (`db/schema.sql`, `shared/models.py`, `db/queue_repo.py`, `bot/cogs/music.py`)**
   - Added `stay_247` column to `guild_state` (with automatic `ALTER TABLE` migration in `QueueRepository.init()`), `GuildState.stay_247`, and `QueueRepository.set_stay_247(...)`.
   - Added `/247` slash command to toggle staying in voice even when empty or idle.
@@ -16,8 +17,8 @@ Added real-time Lavalink audio filter presets, automatic disconnect when a voice
   - Added `cancel_alone_timer(player)` in `bot/ui/controls.py` and wired it into `/disconnect` and `MusicControls.stop_btn`.
 
 ### Verification
-- Compiled modified modules with `py_compile` (`shared/models.py`, `db/queue_repo.py`, `bot/ui/controls.py`, `bot/cogs/music.py`, `bot/cogs/events.py`, exit code `0`).
-- Verified `guild_state.stay_247` migration/persistence and `_alone_disconnect_worker` behavior (`FILTERS & 24/7 CHECKS PASSED`).
+- Compiled modified modules with `py_compile` (`shared/models.py`, `db/queue_repo.py`, `bot/ui/controls.py`, `bot/ui/embeds.py`, `bot/cogs/music.py`, `bot/cogs/events.py`, exit code `0`).
+- Verified `guild_state.stay_247` migration/persistence and `_alone_disconnect_worker` behavior (`FILTERS & 24/7 CHECKS PASSED`), and verified all 12 filter presets (`ALL 12 FILTER PRESETS PASSED`).
 
 ---
 
