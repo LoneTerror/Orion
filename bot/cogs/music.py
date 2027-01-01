@@ -171,6 +171,11 @@ class Music(commands.Cog):
 
         vc: wavelink.Player = interaction.guild.voice_client
         if not vc:
+            if not await self.bot.ensure_lavalink_connected():
+                return await interaction.followup.send(
+                    "❌ Audio server (Lavalink) is currently unreachable. Please try again shortly or check your Lavalink node in `.env`.",
+                    ephemeral=True,
+                )
             connect_coro = interaction.user.voice.channel.connect(cls=wavelink.Player)
             search_coro = self.bot.engine.search(search_term)
             vc_res, response = await asyncio.gather(
