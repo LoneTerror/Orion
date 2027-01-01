@@ -400,6 +400,12 @@ class Music(commands.Cog):
         preset=[
             app_commands.Choice(name="Off (Reset)", value="off"),
             app_commands.Choice(name="Bass Boost", value="bassboost"),
+            app_commands.Choice(name="Treble Boost", value="trebleboost"),
+            app_commands.Choice(name="Pop", value="pop"),
+            app_commands.Choice(name="Rock", value="rock"),
+            app_commands.Choice(name="Classical", value="classical"),
+            app_commands.Choice(name="Lo-Fi", value="lofi"),
+            app_commands.Choice(name="Slowed", value="slowed"),
             app_commands.Choice(name="Nightcore", value="nightcore"),
             app_commands.Choice(name="Vaporwave", value="vaporwave"),
             app_commands.Choice(name="8D", value="8d"),

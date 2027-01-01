@@ -42,6 +42,12 @@ async def shuffle_player_queue(
 FILTER_PRESETS: dict[str, str] = {
     "off": "Off (Reset)",
     "bassboost": "Bass Boost",
+    "trebleboost": "Treble Boost",
+    "pop": "Pop",
+    "rock": "Rock",
+    "classical": "Classical",
+    "lofi": "Lo-Fi",
+    "slowed": "Slowed",
     "nightcore": "Nightcore",
     "vaporwave": "Vaporwave",
     "8d": "8D",
@@ -61,6 +67,60 @@ async def apply_filter_preset(player: wavelink.Player, preset_value: str) -> str
                 {"band": 3, "gain": 0.05},
             ]
         )
+    elif preset_value == "trebleboost":
+        filters.equalizer.set(
+            bands=[
+                {"band": 10, "gain": 0.1},
+                {"band": 11, "gain": 0.15},
+                {"band": 12, "gain": 0.2},
+                {"band": 13, "gain": 0.2},
+                {"band": 14, "gain": 0.2},
+            ]
+        )
+    elif preset_value == "pop":
+        filters.equalizer.set(
+            bands=[
+                {"band": 0, "gain": -0.05},
+                {"band": 3, "gain": 0.08},
+                {"band": 4, "gain": 0.12},
+                {"band": 5, "gain": 0.10},
+                {"band": 9, "gain": -0.05},
+                {"band": 11, "gain": 0.08},
+            ]
+        )
+    elif preset_value == "rock":
+        filters.equalizer.set(
+            bands=[
+                {"band": 0, "gain": 0.15},
+                {"band": 1, "gain": 0.10},
+                {"band": 4, "gain": -0.05},
+                {"band": 5, "gain": -0.05},
+                {"band": 10, "gain": 0.10},
+                {"band": 11, "gain": 0.15},
+                {"band": 12, "gain": 0.15},
+            ]
+        )
+    elif preset_value == "classical":
+        filters.equalizer.set(
+            bands=[
+                {"band": 0, "gain": 0.08},
+                {"band": 6, "gain": 0.05},
+                {"band": 7, "gain": 0.08},
+                {"band": 10, "gain": 0.10},
+                {"band": 12, "gain": 0.12},
+            ]
+        )
+    elif preset_value == "lofi":
+        filters.low_pass.set(smoothing=20.0)
+        filters.vibrato.set(frequency=2.0, depth=0.15)
+        filters.equalizer.set(
+            bands=[
+                {"band": 0, "gain": 0.12},
+                {"band": 1, "gain": 0.08},
+            ]
+        )
+    elif preset_value == "slowed":
+        filters.timescale.set(speed=0.82, pitch=0.92, rate=1.0)
     elif preset_value == "nightcore":
         filters.timescale.set(speed=1.25, pitch=1.25, rate=1.0)
     elif preset_value == "vaporwave":
@@ -294,6 +354,12 @@ class MusicControls(discord.ui.View):
         options=[
             discord.SelectOption(label="Off (Reset)", value="off", emoji="🔇"),
             discord.SelectOption(label="Bass Boost", value="bassboost", emoji="🔊"),
+            discord.SelectOption(label="Treble Boost", value="trebleboost", emoji="✨"),
+            discord.SelectOption(label="Pop", value="pop", emoji="🎵"),
+            discord.SelectOption(label="Rock", value="rock", emoji="🎸"),
+            discord.SelectOption(label="Classical", value="classical", emoji="🎻"),
+            discord.SelectOption(label="Lo-Fi", value="lofi", emoji="☕"),
+            discord.SelectOption(label="Slowed", value="slowed", emoji="🐢"),
             discord.SelectOption(label="Nightcore", value="nightcore", emoji="⚡"),
             discord.SelectOption(label="Vaporwave", value="vaporwave", emoji="🌊"),
             discord.SelectOption(label="8D", value="8d", emoji="🎧"),

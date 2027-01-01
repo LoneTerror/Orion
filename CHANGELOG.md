@@ -6,7 +6,7 @@ Added real-time Lavalink audio filter presets, automatic disconnect when a voice
 
 ### Changes Made
 - **Real-Time Audio Filters (`bot/cogs/music.py`, `bot/ui/controls.py`, `bot/ui/embeds.py`, `bot/cogs/events.py`)**
-  - Added `/filter <preset>` and an interactive `🎛️ Audio Filter` dropdown (`filter_select`) directly in the Now Playing embed (`MusicControls`) with `Off (Reset)`, `Bass Boost`, `Nightcore`, `Vaporwave`, `8D`, and `Karaoke` presets applied via `apply_filter_preset(...)` (`wavelink.Filters` + `seek=True`).
+  - Added `/filter <preset>` and an interactive `🎛️ Audio Filter` dropdown (`filter_select`) directly in the Now Playing embed (`MusicControls`) with `Off (Reset)`, `Bass Boost`, `Treble Boost`, `Pop`, `Rock`, `Classical`, `Lo-Fi`, `Slowed`, `Nightcore`, `Vaporwave`, `8D`, and `Karaoke` presets applied via `apply_filter_preset(...)` (`wavelink.Filters`).
   - Displayed the active filter in the Now Playing embed description and synced the dropdown selection across track transitions.
 - **Persistent `/247` Mode (`db/schema.sql`, `shared/models.py`, `db/queue_repo.py`, `bot/cogs/music.py`)**
   - Added `stay_247` column to `guild_state` (with automatic `ALTER TABLE` migration in `QueueRepository.init()`), `GuildState.stay_247`, and `QueueRepository.set_stay_247(...)`.

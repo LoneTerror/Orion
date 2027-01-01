@@ -8,6 +8,12 @@ from shared.utils import create_progress_bar, format_time
 FILTER_LABELS: dict[str, str] = {
     "off": "Off",
     "bassboost": "Bass Boost",
+    "trebleboost": "Treble Boost",
+    "pop": "Pop",
+    "rock": "Rock",
+    "classical": "Classical",
+    "lofi": "Lo-Fi",
+    "slowed": "Slowed",
     "nightcore": "Nightcore",
     "vaporwave": "Vaporwave",
     "8d": "8D",
