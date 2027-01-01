@@ -70,7 +70,7 @@ async def apply_filter_preset(player: wavelink.Player, preset_value: str) -> str
     elif preset_value == "karaoke":
         filters.karaoke.set(level=1.0, mono_level=1.0, filter_band=220.0, filter_width=100.0)
 
-    await player.set_filters(filters, seek=True)
+    await player.set_filters(filters)
     player.active_filter = preset_value
     return FILTER_PRESETS.get(preset_value, preset_value)
 
