@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS guild_state (
     guild_id    INTEGER PRIMARY KEY,
     loop_mode   TEXT NOT NULL DEFAULT 'OFF', -- OFF | SONG | QUEUE
     ai_mode     INTEGER NOT NULL DEFAULT 0,  -- 0 | 1
+    stay_247    INTEGER NOT NULL DEFAULT 0,  -- 0 | 1
     updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

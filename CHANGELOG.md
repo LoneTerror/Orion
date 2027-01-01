@@ -1,5 +1,25 @@
 # Changelog
 
+## 2027-01-01 — Audio Filters (`/filter`), Auto-Leave & `/247` Mode
+
+Added real-time Lavalink audio filter presets, automatic disconnect when a voice channel is empty, and a persistent `/247` mode toggle.
+
+### Changes Made
+- **Real-Time Audio Filters (`bot/cogs/music.py`)**
+  - Added `/filter <preset>` with `Off (Reset)`, `Bass Boost`, `Nightcore`, `Vaporwave`, `8D`, and `Karaoke` presets applied via `wavelink.Filters` and `vc.set_filters(..., seek=True)`.
+- **Persistent `/247` Mode (`db/schema.sql`, `shared/models.py`, `db/queue_repo.py`, `bot/cogs/music.py`)**
+  - Added `stay_247` column to `guild_state` (with automatic `ALTER TABLE` migration in `QueueRepository.init()`), `GuildState.stay_247`, and `QueueRepository.set_stay_247(...)`.
+  - Added `/247` slash command to toggle staying in voice even when empty or idle.
+- **Auto-Leave When Alone (`bot/cogs/events.py`, `bot/ui/controls.py`)**
+  - Added `on_voice_state_update` listener and `_alone_disconnect_worker` with a 2-minute grace timer when no non-bot listeners remain in the voice channel (skipped when `24/7` mode is enabled, and cancelled if someone rejoins).
+  - Added `cancel_alone_timer(player)` in `bot/ui/controls.py` and wired it into `/disconnect` and `MusicControls.stop_btn`.
+
+### Verification
+- Compiled modified modules with `py_compile` (`shared/models.py`, `db/queue_repo.py`, `bot/ui/controls.py`, `bot/cogs/music.py`, `bot/cogs/events.py`, exit code `0`).
+- Verified `guild_state.stay_247` migration/persistence and `_alone_disconnect_worker` behavior (`FILTERS & 24/7 CHECKS PASSED`).
+
+---
+
 ## 2027-01-01 — Sleep Timer (`/timer`)
 
 Added a playback sleep timer so users can automatically stop playback and disconnect the bot after a set duration.

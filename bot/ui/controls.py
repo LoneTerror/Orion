@@ -50,6 +50,16 @@ def cancel_sleep_timer(player: wavelink.Player) -> bool:
     return False
 
 
+def cancel_alone_timer(player: wavelink.Player) -> bool:
+    """Cancel an active auto-leave-when-alone timer on the player."""
+    task = getattr(player, "_alone_timer_task", None)
+    player._alone_timer_task = None
+    if task and not task.done():
+        task.cancel()
+        return True
+    return False
+
+
 def skip_feedback_label(loop_mode: str, ai_mode: bool) -> str:
     """Return the ephemeral feedback message for a skip action."""
     if loop_mode == "SONG":
@@ -225,6 +235,7 @@ class MusicControls(discord.ui.View):
             except Exception:
                 pass
             cancel_sleep_timer(self.player)
+            cancel_alone_timer(self.player)
             if self.repo and interaction.guild:
                 await self.repo.clear_queue(interaction.guild.id)
             await self.player.disconnect()

@@ -3,7 +3,7 @@ import discord
 import wavelink
 from discord.ext import commands
 
-from bot.ui.controls import MusicControls
+from bot.ui.controls import MusicControls, cancel_alone_timer, cancel_sleep_timer
 from bot.ui.embeds import now_playing_embed, update_progress_task
 from db.analytics import log_song
 from engine.ai_radio import ai_radio_next, ai_radio_pick
@@ -153,4 +153,80 @@ class WavelinkEvents(commands.Cog):
                 self.bot.user.id,
                 self.bot.engine,
                 self.bot.repo,
+            )
+
+    async def _alone_disconnect_worker(self, vc: wavelink.Player, delay_seconds: int = 120) -> None:
+        try:
+            await asyncio.sleep(delay_seconds)
+            vc._alone_timer_task = None
+            if not vc.connected or not vc.channel:
+                return
+
+            if any(not m.bot for m in vc.channel.members):
+                return
+
+            if getattr(vc, "stay_247", False):
+                return
+
+            cancel_sleep_timer(vc)
+            for attr in ("progress_task", "_ai_prefetch_task"):
+                task = getattr(vc, attr, None)
+                if task and not task.done():
+                    task.cancel()
+
+            last = getattr(vc, "last_msg", None)
+            if last:
+                try:
+                    await last.delete()
+                except Exception:
+                    pass
+
+            if vc.guild:
+                await self.bot.repo.clear_queue(vc.guild.id)
+            await vc.disconnect()
+
+            home = getattr(vc, "home", None)
+            if home:
+                try:
+                    await home.send("👋 Left voice channel after 2 minutes with no listeners.")
+                except Exception:
+                    pass
+        except asyncio.CancelledError:
+            pass
+
+    @commands.Cog.listener()
+    async def on_voice_state_update(
+        self,
+        member: discord.Member,
+        before: discord.VoiceState,
+        after: discord.VoiceState,
+    ) -> None:
+        vc = member.guild.voice_client
+        if not vc:
+            return
+
+        if self.bot.user and member.id == self.bot.user.id and after.channel is None:
+            cancel_alone_timer(vc)
+            cancel_sleep_timer(vc)
+            return
+
+        if not vc.connected or not vc.channel:
+            return
+
+        has_listeners = any(not m.bot for m in vc.channel.members)
+        if has_listeners:
+            cancel_alone_timer(vc)
+            return
+
+        if getattr(vc, "stay_247", None) is None:
+            state = await self.bot.repo.get_guild_state(member.guild.id)
+            vc.stay_247 = state.stay_247
+
+        if vc.stay_247:
+            return
+
+        existing = getattr(vc, "_alone_timer_task", None)
+        if existing is None or existing.done():
+            vc._alone_timer_task = self.bot.loop.create_task(
+                self._alone_disconnect_worker(vc, delay_seconds=120)
             )

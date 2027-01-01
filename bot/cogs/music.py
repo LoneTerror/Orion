@@ -7,6 +7,7 @@ from discord.ext import commands
 
 from bot.ui.controls import (
     MusicControls,
+    cancel_alone_timer,
     cancel_sleep_timer,
     shuffle_player_queue,
     skip_feedback_label,
@@ -234,12 +235,14 @@ class Music(commands.Cog):
             response = await self.bot.engine.search(search_term)
 
         vc.home = interaction.channel
-        if not hasattr(vc, "loop_mode") or not hasattr(vc, "ai_mode"):
+        if not hasattr(vc, "loop_mode") or not hasattr(vc, "ai_mode") or not hasattr(vc, "stay_247"):
             state = await self.bot.repo.get_guild_state(interaction.guild.id)
             if not hasattr(vc, "loop_mode"):
                 vc.loop_mode = state.loop_mode
             if not hasattr(vc, "ai_mode"):
                 vc.ai_mode = state.ai_mode
+            if not hasattr(vc, "stay_247"):
+                vc.stay_247 = state.stay_247
         if not hasattr(vc, "history_buffer"):
             vc.history_buffer = await self.bot.repo.get_history(interaction.guild.id, limit=25)
 
@@ -385,9 +388,85 @@ class Music(commands.Cog):
             except Exception:
                 pass
         cancel_sleep_timer(vc)
+        cancel_alone_timer(vc)
         await self.bot.repo.clear_queue(interaction.guild.id)
         await vc.disconnect()
         await interaction.response.send_message("Disconnected.")
+
+    @app_commands.command(name="filter", description="Apply a real-time audio filter preset.")
+    @app_commands.describe(preset="Audio filter preset to apply")
+    @app_commands.choices(
+        preset=[
+            app_commands.Choice(name="Off (Reset)", value="off"),
+            app_commands.Choice(name="Bass Boost", value="bassboost"),
+            app_commands.Choice(name="Nightcore", value="nightcore"),
+            app_commands.Choice(name="Vaporwave", value="vaporwave"),
+            app_commands.Choice(name="8D", value="8d"),
+            app_commands.Choice(name="Karaoke", value="karaoke"),
+        ]
+    )
+    async def audio_filter(
+        self,
+        interaction: discord.Interaction,
+        preset: app_commands.Choice[str],
+    ):
+        vc = interaction.guild.voice_client
+        if not vc or not vc.playing:
+            return await interaction.response.send_message(
+                "Nothing is playing right now.", ephemeral=True
+            )
+
+        await interaction.response.defer()
+        filters = wavelink.Filters()
+        if preset.value == "bassboost":
+            filters.equalizer.set(
+                bands=[
+                    {"band": 0, "gain": 0.2},
+                    {"band": 1, "gain": 0.15},
+                    {"band": 2, "gain": 0.1},
+                    {"band": 3, "gain": 0.05},
+                ]
+            )
+        elif preset.value == "nightcore":
+            filters.timescale.set(speed=1.25, pitch=1.25, rate=1.0)
+        elif preset.value == "vaporwave":
+            filters.timescale.set(speed=0.85, pitch=0.85, rate=1.0)
+        elif preset.value == "8d":
+            filters.rotation.set(rotation_hz=0.2)
+        elif preset.value == "karaoke":
+            filters.karaoke.set(level=1.0, mono_level=1.0, filter_band=220.0, filter_width=100.0)
+
+        await vc.set_filters(filters, seek=True)
+        vc.active_filter = preset.value
+        if preset.value == "off":
+            await interaction.followup.send("🎛️ Audio filter **reset**.")
+        else:
+            await interaction.followup.send(f"🎛️ Audio filter set to **{preset.name}**.")
+
+    @app_commands.command(
+        name="247",
+        description="Toggle 24/7 mode (stay in voice channel even when empty or idle).",
+    )
+    async def stay_247(self, interaction: discord.Interaction):
+        state = await self.bot.repo.get_guild_state(interaction.guild.id)
+        vc = interaction.guild.voice_client
+        current = getattr(vc, "stay_247", state.stay_247) if vc else state.stay_247
+        enabled = not current
+
+        await self.bot.repo.set_stay_247(interaction.guild.id, enabled)
+        if vc:
+            vc.stay_247 = enabled
+            if enabled:
+                cancel_alone_timer(vc)
+
+        if enabled:
+            await interaction.response.send_message(
+                "♾️ **24/7 Mode enabled** — I'll stay in voice even when everyone leaves."
+            )
+        else:
+            await interaction.response.send_message(
+                "👋 **24/7 Mode disabled** — I'll leave after 2 minutes if the channel is empty."
+            )
 
     @app_commands.command(name="ping", description="Shows bot latency.")
     async def ping(self, interaction: discord.Interaction):
