@@ -7,7 +7,7 @@ from bot.ui.controls import MusicControls
 from bot.ui.embeds import now_playing_embed, update_progress_task
 from db.analytics import log_song
 from engine.ai_radio import ai_radio_next, ai_radio_pick
-from shared.config import SKIP_SFX_URL, log
+from shared.config import log
 
 
 async def _safe_delete(msg: discord.Message) -> None:
@@ -22,37 +22,15 @@ class WavelinkEvents(commands.Cog):
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
-        self._skip_sfx_track: wavelink.Playable | None = None
-
-    async def _get_skip_sfx_track(self) -> wavelink.Playable | None:
-        """Resolve and cache the skip sound effect track."""
-        if not SKIP_SFX_URL:
-            return None
-        if self._skip_sfx_track is not None:
-            return self._skip_sfx_track
-        try:
-            results = await wavelink.Playable.search(SKIP_SFX_URL)
-            if not results:
-                return None
-            track = results.tracks[0] if isinstance(results, wavelink.Playlist) else results[0]
-            track.extras.is_skip_sfx = True
-            self._skip_sfx_track = track
-            return track
-        except Exception as e:
-            log.warning(f"[SkipSFX] Failed to load {SKIP_SFX_URL}: {e}")
-            return None
 
     @commands.Cog.listener()
     async def on_wavelink_node_ready(self, payload: wavelink.NodeReadyEventPayload) -> None:
         log.info(f"[Lavalink] Connected → {payload.node.identifier}")
-        self.bot.loop.create_task(self._get_skip_sfx_track())
 
     @commands.Cog.listener()
     async def on_wavelink_track_start(self, payload: wavelink.TrackStartEventPayload) -> None:
         player = payload.player
         if not player:
-            return
-        if getattr(payload.track.extras, "is_skip_sfx", False):
             return
 
         if not hasattr(player, "loop_mode"):
@@ -142,43 +120,11 @@ class WavelinkEvents(commands.Cog):
         ai_mode = getattr(player, "ai_mode", False)
         was_skipped = getattr(player, "skipping", False)
 
-        is_sfx = bool(getattr(payload.track.extras, "is_skip_sfx", False))
-        if not is_sfx:
-            if loop_mode == "SONG" and not was_skipped:
-                await player.play(payload.track)
-                return
-            if loop_mode == "QUEUE":
-                await player.queue.put_wait(payload.track)
-
-            if was_skipped:
-                player.skipping = False
-                player._last_real_track = payload.track
-                if (
-                    ai_mode
-                    and player.queue.is_empty
-                    and self.bot.user
-                    and (
-                        getattr(player, "_ai_prefetch_task", None) is None
-                        or player._ai_prefetch_task.done()
-                    )
-                ):
-                    player._ai_prefetch_task = self.bot.loop.create_task(
-                        ai_radio_pick(
-                            player,
-                            payload.track,
-                            self.bot.user.id,
-                            self.bot.engine,
-                            self.bot.repo,
-                        )
-                    )
-                sfx = await self._get_skip_sfx_track()
-                if sfx is not None:
-                    try:
-                        await player.play(sfx)
-                        return
-                    except Exception as e:
-                        log.warning(f"[SkipSFX] Failed to play skip SFX: {e}")
-                        self._skip_sfx_track = None
+        if loop_mode == "SONG" and not was_skipped:
+            await player.play(payload.track)
+            return
+        if loop_mode == "QUEUE":
+            await player.queue.put_wait(payload.track)
 
         if not player.queue.is_empty:
             next_track = player.queue.get()
@@ -201,11 +147,9 @@ class WavelinkEvents(commands.Cog):
                 except Exception:
                     pass
 
-            seed_track = getattr(player, "_last_real_track", None) or payload.track
-            player._last_real_track = None
             await ai_radio_next(
                 player,
-                seed_track,
+                payload.track,
                 self.bot.user.id,
                 self.bot.engine,
                 self.bot.repo,
