@@ -36,6 +36,15 @@ class WavelinkEvents(commands.Cog):
         log.info(f"[Lavalink] Connected → {payload.node.identifier}")
 
     @commands.Cog.listener()
+    async def on_wavelink_node_disconnected(
+        self, payload: wavelink.NodeDisconnectedEventPayload
+    ) -> None:
+        log.warning(f"[Lavalink] Node disconnected → {payload.node.identifier}")
+        ensure = getattr(self.bot, "ensure_lavalink_connected", None)
+        if ensure:
+            self.bot.loop.create_task(ensure())
+
+    @commands.Cog.listener()
     async def on_wavelink_track_start(self, payload: wavelink.TrackStartEventPayload) -> None:
         player = payload.player
         if not player:
