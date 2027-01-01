@@ -72,7 +72,10 @@ DB_PATH = os.getenv("ORION_DB_PATH", "orion_queue.db")
 DISCORD_TOKEN = os.getenv("DISCORD_BOT_TOKEN", "")
 SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID", "")
 SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET", "")
-SKIP_SFX_URL = os.getenv("SKIP_SFX_URL", "https://youtu.be/A73SVYJ4mfs")
+SKIP_SFX_URL = os.getenv(
+    "SKIP_SFX_URL",
+    "https://raw.githubusercontent.com/LoneTerror/Orion/perf/latency-optimizations/assets/skip_sfx.mp3",
+)
 
 # AI Radio Category Matrix
 MUSIC_CATEGORIES = {
