@@ -39,6 +39,42 @@ async def shuffle_player_queue(
     return count
 
 
+FILTER_PRESETS: dict[str, str] = {
+    "off": "Off (Reset)",
+    "bassboost": "Bass Boost",
+    "nightcore": "Nightcore",
+    "vaporwave": "Vaporwave",
+    "8d": "8D",
+    "karaoke": "Karaoke",
+}
+
+
+async def apply_filter_preset(player: wavelink.Player, preset_value: str) -> str:
+    """Apply a named audio filter preset to the player and return its display label."""
+    filters = wavelink.Filters()
+    if preset_value == "bassboost":
+        filters.equalizer.set(
+            bands=[
+                {"band": 0, "gain": 0.2},
+                {"band": 1, "gain": 0.15},
+                {"band": 2, "gain": 0.1},
+                {"band": 3, "gain": 0.05},
+            ]
+        )
+    elif preset_value == "nightcore":
+        filters.timescale.set(speed=1.25, pitch=1.25, rate=1.0)
+    elif preset_value == "vaporwave":
+        filters.timescale.set(speed=0.85, pitch=0.85, rate=1.0)
+    elif preset_value == "8d":
+        filters.rotation.set(rotation_hz=0.2)
+    elif preset_value == "karaoke":
+        filters.karaoke.set(level=1.0, mono_level=1.0, filter_band=220.0, filter_width=100.0)
+
+    await player.set_filters(filters, seek=True)
+    player.active_filter = preset_value
+    return FILTER_PRESETS.get(preset_value, preset_value)
+
+
 def cancel_sleep_timer(player: wavelink.Player) -> bool:
     """Cancel an active sleep timer on the player, returning True if one was active."""
     task = getattr(player, "_sleep_timer_task", None)
@@ -78,6 +114,11 @@ class MusicControls(discord.ui.View):
         super().__init__(timeout=None)
         self.player = player
         self.repo = repo
+        active = getattr(player, "active_filter", "off")
+        for child in self.children:
+            if isinstance(child, discord.ui.Select) and child.custom_id == "filter_select":
+                for opt in child.options:
+                    opt.default = opt.value == active
 
     def _ev(self, interaction: discord.Interaction, event: str) -> None:
         log_event(
@@ -106,7 +147,10 @@ class MusicControls(discord.ui.View):
             if track:
                 embed = interaction.message.embeds[0]
                 embed.description = format_now_playing_description(
-                    track, self.player.position, paused=is_now_paused
+                    track,
+                    self.player.position,
+                    paused=is_now_paused,
+                    active_filter=getattr(self.player, "active_filter", "off"),
                 )
                 await interaction.response.edit_message(embed=embed, view=self)
             else:
@@ -243,3 +287,47 @@ class MusicControls(discord.ui.View):
             self._ev(interaction, "disconnect")
         except Exception as e:
             log.error(f"[stop_btn] {e}")
+
+    @discord.ui.select(
+        placeholder="🎛️ Audio Filter",
+        custom_id="filter_select",
+        options=[
+            discord.SelectOption(label="Off (Reset)", value="off", emoji="🔇"),
+            discord.SelectOption(label="Bass Boost", value="bassboost", emoji="🔊"),
+            discord.SelectOption(label="Nightcore", value="nightcore", emoji="⚡"),
+            discord.SelectOption(label="Vaporwave", value="vaporwave", emoji="🌊"),
+            discord.SelectOption(label="8D", value="8d", emoji="🎧"),
+            discord.SelectOption(label="Karaoke", value="karaoke", emoji="🎤"),
+        ],
+    )
+    async def filter_select(
+        self, interaction: discord.Interaction, select: discord.ui.Select
+    ):
+        try:
+            if not self.player.playing:
+                return await interaction.response.send_message(
+                    "Nothing is playing right now.", ephemeral=True
+                )
+
+            await interaction.response.defer()
+            chosen = select.values[0]
+            await apply_filter_preset(self.player, chosen)
+            for opt in select.options:
+                opt.default = opt.value == chosen
+
+            track = self.player.current
+            if track and interaction.message and interaction.message.embeds:
+                embed = interaction.message.embeds[0]
+                embed.description = format_now_playing_description(
+                    track,
+                    self.player.position,
+                    paused=self.player.paused,
+                    active_filter=chosen,
+                )
+                await interaction.message.edit(embed=embed, view=self)
+            elif interaction.message:
+                await interaction.message.edit(view=self)
+
+            self._ev(interaction, f"filter_{chosen}")
+        except Exception as e:
+            log.error(f"[filter_select] {e}")
