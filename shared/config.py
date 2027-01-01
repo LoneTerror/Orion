@@ -73,6 +73,10 @@ DISCORD_TOKEN = os.getenv("DISCORD_BOT_TOKEN", "")
 SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID", "")
 SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET", "")
 
+WEB_ENABLED = os.getenv("WEB_ENABLED", "true").lower() in ("1", "true", "yes")
+WEB_HOST = os.getenv("WEB_HOST", "0.0.0.0")
+WEB_PORT = int(os.getenv("WEB_PORT", os.getenv("SERVER_PORT", "8080")))
+
 # AI Radio Category Matrix
 MUSIC_CATEGORIES = {
     "soundtrack": {

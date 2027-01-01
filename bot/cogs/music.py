@@ -10,6 +10,7 @@ from bot.ui.controls import (
     apply_filter_preset,
     cancel_alone_timer,
     cancel_sleep_timer,
+    clear_playing_status,
     shuffle_player_queue,
     skip_feedback_label,
 )
@@ -126,6 +127,7 @@ class Music(commands.Cog):
 
             if vc.guild:
                 await self.bot.repo.clear_queue(vc.guild.id)
+            await clear_playing_status(self.bot, vc)
             await vc.disconnect()
 
             target = channel or getattr(vc, "home", None)
@@ -390,6 +392,7 @@ class Music(commands.Cog):
                 pass
         cancel_sleep_timer(vc)
         cancel_alone_timer(vc)
+        await clear_playing_status(self.bot, vc)
         await self.bot.repo.clear_queue(interaction.guild.id)
         await vc.disconnect()
         await interaction.response.send_message("Disconnected.")

@@ -156,6 +156,52 @@ def cancel_alone_timer(player: wavelink.Player) -> bool:
     return False
 
 
+async def set_playing_status(
+    bot: discord.Client,
+    player: wavelink.Player,
+    track: wavelink.Playable,
+) -> None:
+    """Update bot presence and voice channel status for the currently playing track."""
+    text = f"🎵 {track.title} — {track.author}"
+    try:
+        await bot.change_presence(
+            activity=discord.Activity(
+                type=discord.ActivityType.listening,
+                name=f"{track.title} — {track.author}"[:128],
+            )
+        )
+    except Exception:
+        pass
+    channel = getattr(player, "channel", None)
+    if isinstance(channel, discord.VoiceChannel):
+        try:
+            await channel.edit(status=text[:500])
+        except Exception:
+            pass
+
+
+async def clear_playing_status(
+    bot: discord.Client,
+    player: wavelink.Player | None = None,
+) -> None:
+    """Clear voice channel status and reset bot presence if nothing else is playing."""
+    channel = getattr(player, "channel", None) if player else None
+    if isinstance(channel, discord.VoiceChannel):
+        try:
+            await channel.edit(status=None)
+        except Exception:
+            pass
+    try:
+        still_playing = any(
+            getattr(vc, "playing", False) and vc is not player
+            for vc in getattr(bot, "voice_clients", [])
+        )
+        if not still_playing:
+            await bot.change_presence(activity=None)
+    except Exception:
+        pass
+
+
 def skip_feedback_label(loop_mode: str, ai_mode: bool) -> str:
     """Return the ephemeral feedback message for a skip action."""
     if loop_mode == "SONG":
@@ -340,6 +386,7 @@ class MusicControls(discord.ui.View):
                 pass
             cancel_sleep_timer(self.player)
             cancel_alone_timer(self.player)
+            await clear_playing_status(interaction.client, self.player)
             if self.repo and interaction.guild:
                 await self.repo.clear_queue(interaction.guild.id)
             await self.player.disconnect()

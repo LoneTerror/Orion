@@ -8,7 +8,8 @@ from bot.cogs.music import Music
 from db.queue_repo import QueueRepository
 from engine import create_engine
 from engine.base import MusicEngine
-from shared.config import DB_PATH, build_lavalink_nodes, log
+from shared.config import DB_PATH, WEB_ENABLED, build_lavalink_nodes, log
+from web.server import WebViewer
 
 
 class Orion(commands.Bot):
@@ -21,6 +22,7 @@ class Orion(commands.Bot):
         super().__init__(command_prefix=" ", intents=intents)
         self.engine: MusicEngine = engine or create_engine()
         self.repo: QueueRepository = repo or QueueRepository(DB_PATH)
+        self.web_viewer: WebViewer | None = WebViewer(self) if WEB_ENABLED else None
 
     async def setup_hook(self) -> None:
         await self.repo.init()
@@ -37,8 +39,20 @@ class Orion(commands.Bot):
         await self.add_cog(WavelinkEvents(self))
         await self.add_cog(Music(self))
 
+        if self.web_viewer is not None:
+            try:
+                await self.web_viewer.start()
+            except Exception as e:
+                log.warning(f"[WebViewer] Failed to start: {e}")
+
     async def close(self) -> None:
         log.info("Initiating graceful shutdown...")
+
+        if self.web_viewer is not None:
+            try:
+                await self.web_viewer.stop()
+            except Exception as e:
+                log.warning(f"Error stopping WebViewer: {e}")
 
         for node in wavelink.Pool.nodes.values():
             try:

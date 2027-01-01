@@ -3,7 +3,13 @@ import discord
 import wavelink
 from discord.ext import commands
 
-from bot.ui.controls import MusicControls, cancel_alone_timer, cancel_sleep_timer
+from bot.ui.controls import (
+    MusicControls,
+    cancel_alone_timer,
+    cancel_sleep_timer,
+    clear_playing_status,
+    set_playing_status,
+)
 from bot.ui.embeds import now_playing_embed, update_progress_task
 from db.analytics import log_song
 from engine.ai_radio import ai_radio_next, ai_radio_pick
@@ -97,6 +103,8 @@ class WavelinkEvents(commands.Cog):
             player.last_msg = msg
             player.progress_task = self.bot.loop.create_task(update_progress_task(player))
 
+        self.bot.loop.create_task(set_playing_status(self.bot, player, track))
+
         if player.ai_mode and player.queue.is_empty and self.bot.user:
             player._ai_prefetch_task = self.bot.loop.create_task(
                 ai_radio_pick(
@@ -156,6 +164,9 @@ class WavelinkEvents(commands.Cog):
                 self.bot.engine,
                 self.bot.repo,
             )
+            return
+
+        self.bot.loop.create_task(clear_playing_status(self.bot, player))
 
     async def _alone_disconnect_worker(self, vc: wavelink.Player, delay_seconds: int = 120) -> None:
         try:
@@ -185,6 +196,7 @@ class WavelinkEvents(commands.Cog):
 
             if vc.guild:
                 await self.bot.repo.clear_queue(vc.guild.id)
+            await clear_playing_status(self.bot, vc)
             await vc.disconnect()
 
             home = getattr(vc, "home", None)
@@ -210,6 +222,7 @@ class WavelinkEvents(commands.Cog):
         if self.bot.user and member.id == self.bot.user.id and after.channel is None:
             cancel_alone_timer(vc)
             cancel_sleep_timer(vc)
+            self.bot.loop.create_task(clear_playing_status(self.bot, vc))
             return
 
         if not vc.connected or not vc.channel:
