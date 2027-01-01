@@ -39,6 +39,17 @@ async def shuffle_player_queue(
     return count
 
 
+def cancel_sleep_timer(player: wavelink.Player) -> bool:
+    """Cancel an active sleep timer on the player, returning True if one was active."""
+    task = getattr(player, "_sleep_timer_task", None)
+    player._sleep_timer_task = None
+    player._sleep_timer_ends_at = None
+    if task and not task.done():
+        task.cancel()
+        return True
+    return False
+
+
 def skip_feedback_label(loop_mode: str, ai_mode: bool) -> str:
     """Return the ephemeral feedback message for a skip action."""
     if loop_mode == "SONG":
@@ -213,6 +224,7 @@ class MusicControls(discord.ui.View):
                 await interaction.message.delete()
             except Exception:
                 pass
+            cancel_sleep_timer(self.player)
             if self.repo and interaction.guild:
                 await self.repo.clear_queue(interaction.guild.id)
             await self.player.disconnect()
