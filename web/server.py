@@ -1,6 +1,7 @@
 from aiohttp import web
 import wavelink
 
+from engine.lyrics import get_synced_line_window
 from shared.config import WEB_HOST, WEB_PORT, log
 
 _HTML_PAGE = """<!DOCTYPE html>
@@ -121,6 +122,7 @@ function render() {
             <div class="title">${esc(p.current.title)}</div>
             <div class="author">${esc(p.current.author)}</div>
             <div class="req">Requested by ${esc(p.current.requester)}</div>
+            ${p.current.lyric ? `<div class="req" style="color:var(--accent);margin-top:6px;">🎤 ${esc(p.current.lyric)}</div>` : ''}
             <div class="progress-wrap">
               <div class="bar-bg"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
               <div class="time-row"><span>${fmt(pos)}</span><span>${fmt(p.current.length_ms)}</span></div>
@@ -180,14 +182,20 @@ class WebViewer:
                 continue
             current = None
             if vc.current:
+                pos_ms = int(vc.position or 0)
+                synced = getattr(vc, "_synced_lyrics", None)
+                curr_lyric = None
+                if getattr(vc, "live_lyrics", False) and synced:
+                    _, curr_lyric, _ = get_synced_line_window(synced, pos_ms)
                 current = {
                     "title": vc.current.title,
                     "author": vc.current.author,
                     "uri": vc.current.uri,
                     "artwork": vc.current.artwork,
-                    "position_ms": int(vc.position or 0),
+                    "position_ms": pos_ms,
                     "length_ms": int(vc.current.length or 0),
                     "requester": getattr(vc.current.extras, "requester_name", "Unknown"),
+                    "lyric": curr_lyric,
                 }
             queue = [
                 {
