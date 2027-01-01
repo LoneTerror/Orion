@@ -154,8 +154,12 @@ class WavelinkEvents(commands.Cog):
                 player.skipping = False
                 sfx = await self._get_skip_sfx_track()
                 if sfx is not None:
-                    await player.play(sfx)
-                    return
+                    try:
+                        await player.play(sfx)
+                        return
+                    except Exception as e:
+                        log.warning(f"[SkipSFX] Failed to play skip SFX: {e}")
+                        self._skip_sfx_track = None
 
         if not player.queue.is_empty:
             next_track = player.queue.get()
