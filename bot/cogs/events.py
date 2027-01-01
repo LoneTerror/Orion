@@ -8,11 +8,13 @@ from bot.ui.controls import (
     cancel_alone_timer,
     cancel_sleep_timer,
     clear_playing_status,
+    refresh_now_playing_message,
     set_playing_status,
 )
 from bot.ui.embeds import now_playing_embed, update_progress_task
 from db.analytics import log_song
 from engine.ai_radio import ai_radio_next, ai_radio_pick
+from engine.lyrics import fetch_synced_lyrics
 from shared.config import log
 
 
@@ -61,6 +63,7 @@ class WavelinkEvents(commands.Cog):
         player._ai_prefetch_task = None
 
         track = payload.track
+        player._synced_lyrics = None
         player.history_buffer.append(track.title)
         if len(player.history_buffer) > 25:
             player.history_buffer.pop(0)
@@ -106,6 +109,14 @@ class WavelinkEvents(commands.Cog):
             player.progress_task = self.bot.loop.create_task(update_progress_task(player))
 
         self.bot.loop.create_task(set_playing_status(self.bot, player, track))
+        if getattr(player, "live_lyrics", False):
+            async def _load_synced_for_track() -> None:
+                synced = await fetch_synced_lyrics(track.title, track.author)
+                if synced and player.current is track:
+                    player._synced_lyrics = synced
+                    await refresh_now_playing_message(player, repo=self.bot.repo)
+
+            self.bot.loop.create_task(_load_synced_for_track())
 
         if player.ai_mode and player.queue.is_empty and self.bot.user:
             player._ai_prefetch_task = self.bot.loop.create_task(

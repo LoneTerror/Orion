@@ -7,6 +7,7 @@ from discord.ext import commands
 
 from bot.ui.controls import (
     MusicControls,
+    SongInfoView,
     TimerView,
     apply_filter_preset,
     cancel_alone_timer,
@@ -17,7 +18,12 @@ from bot.ui.controls import (
     skip_feedback_label,
     start_sleep_timer,
 )
-from bot.ui.embeds import build_queue_embed, build_timer_embed, now_playing_embed
+from bot.ui.embeds import (
+    build_queue_embed,
+    build_song_info_embed,
+    build_timer_embed,
+    now_playing_embed,
+)
 from engine.ai_radio import resolve_playable
 
 
@@ -411,3 +417,14 @@ class Music(commands.Cog):
         await interaction.response.send_message(
             f"🏓 Pong! `{round(self.bot.latency * 1000)} ms`"
         )
+
+    @app_commands.command(name="songinfo", description="Show detailed info about the current song.")
+    async def songinfo(self, interaction: discord.Interaction):
+        vc = interaction.guild.voice_client
+        if not vc or not vc.current:
+            return await interaction.response.send_message(
+                "❌ Nothing is playing.", ephemeral=True
+            )
+        embed = build_song_info_embed(vc.current, vc.position)
+        view = SongInfoView(vc, vc.current, repo=self.bot.repo)
+        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)

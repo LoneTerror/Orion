@@ -1,5 +1,23 @@
 # Changelog
 
+## 2027-01-01 — Live Synced Lyrics & Track Info (`/songinfo`)
+
+Added real-time LRC synced lyrics in the Now Playing embed (and web viewer) plus a detailed Track Info embed with a "Play Similar" button.
+
+### Changes Made
+- **Live Synced Lyrics (`engine/lyrics.py`, `bot/ui/embeds.py`, `bot/ui/controls.py`, `bot/cogs/events.py`, `web/server.py`)**
+  - Added `parse_lrc(...)`, `get_synced_line_window(...)`, and `fetch_synced_lyrics(...)` using LRCLIB's `syncedLyrics` field.
+  - Added `LiveLyricsToggleView` (`🎙️ Live Sync: ON/OFF`) on the `📝 Lyrics` response; when enabled, the Now Playing embed refreshes every 3 seconds showing the previous, current (`▶`), and next lyric lines, and auto-loads synced lyrics on subsequent tracks.
+  - Exposed the current synced lyric line (`current.lyric`) in `WebViewer` (`/` and `/api/status`).
+- **Track Info & Album Details (`bot/ui/embeds.py`, `bot/ui/controls.py`, `bot/cogs/music.py`)**
+  - Added `build_song_info_embed(...)`, `SongInfoView` (with `📻 Play Similar`), the `ℹ️ Info` button (`info_btn`) on `MusicControls`, and the `/songinfo` slash command.
+
+### Verification
+- Compiled modified modules with `py_compile` (`engine/lyrics.py`, `bot/ui/embeds.py`, `bot/ui/controls.py`, `bot/cogs/events.py`, `bot/cogs/music.py`, `web/server.py`, exit code `0`).
+- Verified LRC parsing, live lyric windowing, `build_song_info_embed`, `LiveLyricsToggleView`, and `SongInfoView` (`LYRICS & SONGINFO CHECKS PASSED`).
+
+---
+
 ## 2027-01-01 — Voice Channel Status, Dynamic Presence & Web Viewer
 
 Added automatic voice channel status / bot presence updates and a lightweight `aiohttp` live Now Playing & Queue web dashboard.

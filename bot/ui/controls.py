@@ -5,12 +5,14 @@ import wavelink
 
 from bot.ui.embeds import (
     build_queue_embed,
+    build_song_info_embed,
     build_timer_embed,
     format_now_playing_description,
 )
 from db.analytics import log_event
 from db.queue_repo import QueueRepository
-from engine.lyrics import fetch_lyrics
+from engine.ai_radio import ai_radio_pick
+from engine.lyrics import fetch_lyrics, fetch_synced_lyrics
 from shared.config import log
 from shared.models import TrackDTO
 
@@ -231,6 +233,8 @@ async def refresh_now_playing_message(
             paused=player.paused,
             active_filter=getattr(player, "active_filter", "off"),
             sleep_timer_unix=getattr(player, "_sleep_timer_ends_unix", None),
+            synced_lyrics=getattr(player, "_synced_lyrics", None),
+            live_lyrics=getattr(player, "live_lyrics", False),
         )
         view = MusicControls(player, repo=repo)
         if getattr(player, "loop_mode", "OFF") == "SONG":
@@ -365,6 +369,8 @@ class MusicControls(discord.ui.View):
                     paused=is_now_paused,
                     active_filter=getattr(self.player, "active_filter", "off"),
                     sleep_timer_unix=getattr(self.player, "_sleep_timer_ends_unix", None),
+                    synced_lyrics=getattr(self.player, "_synced_lyrics", None),
+                    live_lyrics=getattr(self.player, "live_lyrics", False),
                 )
                 await interaction.response.edit_message(embed=embed, view=self)
             else:
@@ -444,19 +450,42 @@ class MusicControls(discord.ui.View):
             return await interaction.response.send_message("❌ Nothing is playing.", ephemeral=True)
         await interaction.response.defer(ephemeral=True)
         track = self.player.current
-        lyrics, source = await fetch_lyrics(track.title, track.author)
-        if lyrics:
-            for i, chunk in enumerate([lyrics[i : i + 4000] for i in range(0, len(lyrics), 4000)]):
+        lyrics, synced = await asyncio.gather(
+            fetch_lyrics(track.title, track.author),
+            fetch_synced_lyrics(track.title, track.author),
+        )
+        lyrics_text, source = lyrics
+        if synced:
+            self.player._synced_lyrics = synced
+        if lyrics_text:
+            chunks = [lyrics_text[i : i + 4000] for i in range(0, len(lyrics_text), 4000)]
+            for i, chunk in enumerate(chunks):
                 embed = discord.Embed(
                     title=f"📝 {track.title}", description=chunk, color=discord.Color.yellow()
                 )
                 if i == 0:
                     embed.set_footer(text=f"Source: {source} • {interaction.user.name}")
-                await interaction.followup.send(embed=embed, ephemeral=True)
+                    view = (
+                        LiveLyricsToggleView(self.player, repo=self.repo)
+                        if synced
+                        else discord.utils.MISSING
+                    )
+                    await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+                else:
+                    await interaction.followup.send(embed=embed, ephemeral=True)
         else:
             await interaction.followup.send(
                 f"❌ No lyrics found for **{track.title}**.", ephemeral=True
             )
+
+    @discord.ui.button(label="ℹ️ Info", style=discord.ButtonStyle.secondary, custom_id="info_btn")
+    async def info_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not self.player.current:
+            return await interaction.response.send_message("❌ Nothing is playing.", ephemeral=True)
+        track = self.player.current
+        embed = build_song_info_embed(track, self.player.position)
+        view = SongInfoView(self.player, track, repo=self.repo)
+        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
 
     @discord.ui.button(label="📜 Queue", style=discord.ButtonStyle.secondary, custom_id="queue_btn")
     async def queue_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -552,6 +581,8 @@ class MusicControls(discord.ui.View):
                     paused=self.player.paused,
                     active_filter=chosen,
                     sleep_timer_unix=getattr(self.player, "_sleep_timer_ends_unix", None),
+                    synced_lyrics=getattr(self.player, "_synced_lyrics", None),
+                    live_lyrics=getattr(self.player, "live_lyrics", False),
                 )
                 await interaction.message.edit(embed=embed, view=self)
             elif interaction.message:
@@ -610,3 +641,71 @@ class TimerView(discord.ui.View):
             embed=build_timer_embed(self.player), view=self
         )
         await refresh_now_playing_message(self.player, repo=self.repo)
+
+
+class LiveLyricsToggleView(discord.ui.View):
+    """Toggle button to enable/disable live synced lyrics in the Now Playing embed."""
+
+    def __init__(self, player: wavelink.Player, repo: QueueRepository | None = None):
+        super().__init__(timeout=120)
+        self.player = player
+        self.repo = repo
+        self._sync_button()
+
+    def _sync_button(self) -> None:
+        enabled = getattr(self.player, "live_lyrics", False)
+        for child in self.children:
+            if isinstance(child, discord.ui.Button):
+                if enabled:
+                    child.label = "🎙️ Live Sync: ON"
+                    child.style = discord.ButtonStyle.success
+                else:
+                    child.label = "🎙️ Live Sync: OFF"
+                    child.style = discord.ButtonStyle.secondary
+
+    @discord.ui.button(label="🎙️ Live Sync: OFF", style=discord.ButtonStyle.secondary)
+    async def toggle_live(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.player.live_lyrics = not getattr(self.player, "live_lyrics", False)
+        self._sync_button()
+        await interaction.response.edit_message(view=self)
+        await refresh_now_playing_message(self.player, repo=self.repo)
+
+
+class SongInfoView(discord.ui.View):
+    """Track Info view with a quick 'Play Similar' button."""
+
+    def __init__(
+        self,
+        player: wavelink.Player,
+        track: wavelink.Playable,
+        repo: QueueRepository | None = None,
+    ):
+        super().__init__(timeout=120)
+        self.player = player
+        self.track = track
+        self.repo = repo
+
+    @discord.ui.button(label="📻 Play Similar", style=discord.ButtonStyle.primary)
+    async def play_similar_btn(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        engine = getattr(interaction.client, "engine", None)
+        bot_user = getattr(interaction.client, "user", None)
+        if not engine or not bot_user or not self.player.connected:
+            return await interaction.response.send_message(
+                "❌ Cannot queue similar track right now.", ephemeral=True
+            )
+        await interaction.response.defer(ephemeral=True)
+        playable = await ai_radio_pick(
+            self.player, self.track, bot_user.id, engine, self.repo
+        )
+        if not playable:
+            return await interaction.followup.send(
+                "❌ Couldn't find a similar track.", ephemeral=True
+            )
+        await self.player.queue.put_wait(playable)
+        if self.repo and interaction.guild:
+            await self.repo.enqueue(interaction.guild.id, [_playable_to_dto(playable)])
+        await interaction.followup.send(
+            f"📻 Queued similar track: **{playable.title}**", ephemeral=True
+        )
