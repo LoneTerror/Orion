@@ -1,4 +1,5 @@
 import asyncio
+import time
 import discord
 import wavelink
 
@@ -26,6 +27,7 @@ def format_now_playing_description(
     current_ms: int | float = 0,
     paused: bool = False,
     active_filter: str = "off",
+    sleep_timer_unix: int | None = None,
 ) -> str:
     """Build the description text for the Now Playing embed."""
     requester = getattr(track.extras, "requester_mention", "Unknown")
@@ -36,12 +38,18 @@ def format_now_playing_description(
         if active_filter and active_filter != "off"
         else ""
     )
+    timer_line = (
+        f"⏲️ **Sleep Timer:** Ends <t:{sleep_timer_unix}:R>\n"
+        if sleep_timer_unix
+        else ""
+    )
     return (
         f"**{track.title}**\n\n"
         f"<:Orion_User:1389189744625188884> **Requested by:** {requester}\n"
         f"<:Orion_Timer:1386211890774151219> **Music Duration:** {format_time(total_ms)}\n"
         f"<:Orion_Partner:1386212658453151815> **Music Author:** {track.author}\n"
-        f"{filter_line}\n"
+        f"{filter_line}"
+        f"{timer_line}\n"
         f"`{format_time(current_ms)} / {format_time(total_ms)}`{status_text}\n"
         f"{create_progress_bar(current_ms, total_ms)}"
     )
@@ -51,12 +59,16 @@ def now_playing_embed(
     track: wavelink.Playable,
     current_ms: int | float = 0,
     active_filter: str = "off",
+    sleep_timer_unix: int | None = None,
 ) -> discord.Embed:
     """Create the Now Playing embed for a track."""
     embed = discord.Embed(
         title="<a:Orion_VinylRecord:1386211619410804756>    Now Playing",
         description=format_now_playing_description(
-            track, current_ms, active_filter=active_filter
+            track,
+            current_ms,
+            active_filter=active_filter,
+            sleep_timer_unix=sleep_timer_unix,
         ),
         color=discord.Color.green(),
     )
@@ -96,6 +108,42 @@ def build_queue_embed(player: wavelink.Player) -> discord.Embed:
     return embed
 
 
+def build_timer_embed(player: wavelink.Player) -> discord.Embed:
+    """Create the Sleep Timer embed showing active countdown or quick-set instructions."""
+    task = getattr(player, "_sleep_timer_task", None)
+    ends_at = getattr(player, "_sleep_timer_ends_at", None)
+    ends_unix = getattr(player, "_sleep_timer_ends_unix", None)
+
+    if task and not task.done() and ends_at is not None:
+        remaining = max(0, int(ends_at - time.monotonic()))
+        mins, secs = divmod(remaining, 60)
+        hours, mins = divmod(mins, 60)
+        parts = []
+        if hours:
+            parts.append(f"{hours}h")
+        if mins or hours:
+            parts.append(f"{mins}m")
+        parts.append(f"{secs}s")
+        countdown = f" (ends <t:{ends_unix}:R>)" if ends_unix else ""
+        return discord.Embed(
+            title="⏲️ Sleep Timer",
+            description=(
+                f"Active — **{' '.join(parts)}** remaining{countdown}.\n\n"
+                "Choose a new duration below to reset, or click **Cancel**."
+            ),
+            color=discord.Color.green(),
+        )
+
+    return discord.Embed(
+        title="⏲️ Sleep Timer",
+        description=(
+            "No sleep timer is currently active.\n\n"
+            "Pick a duration below to automatically stop playback and disconnect."
+        ),
+        color=discord.Color.blurple(),
+    )
+
+
 async def update_progress_task(player: wavelink.Player) -> None:
     """Background task that refreshes the Now Playing progress bar every 5 seconds."""
     try:
@@ -117,6 +165,7 @@ async def update_progress_task(player: wavelink.Player) -> None:
                     track,
                     player.position,
                     active_filter=getattr(player, "active_filter", "off"),
+                    sleep_timer_unix=getattr(player, "_sleep_timer_ends_unix", None),
                 )
                 try:
                     embed = msg.embeds[0]

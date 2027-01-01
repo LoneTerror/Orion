@@ -1,5 +1,25 @@
 # Changelog
 
+## 2027-01-01 — Voice Channel Status, Dynamic Presence & Web Viewer
+
+Added automatic voice channel status / bot presence updates and a lightweight `aiohttp` live Now Playing & Queue web dashboard.
+
+### Changes Made
+- **Sleep Timer UI Embed (`bot/ui/embeds.py`, `bot/ui/controls.py`, `bot/cogs/music.py`, `bot/cogs/events.py`)**
+  - Added `⏲️ Timer` / `⏲️ Timer On` button (`timer_btn`) to `MusicControls` opening an interactive `build_timer_embed(...)` + `TimerView` (`15m`, `30m`, `45m`, `60m`, `⏹ Cancel`).
+  - Added live `⏲️ Sleep Timer: Ends <t:...:R>` status line to the Now Playing embed and synced `/timer set|status|cancel` with `start_sleep_timer(...)` and `refresh_now_playing_message(...)`.
+- **Voice Channel Status & Dynamic Presence (`bot/ui/controls.py`, `bot/cogs/events.py`, `bot/cogs/music.py`)**
+  - Added `set_playing_status(...)` and `clear_playing_status(...)` to update the voice channel status (`🎵 <title> — <author>`) and Discord bot `Listening` presence when a track starts, and clear them when playback ends or the bot disconnects.
+- **Lightweight Web Now-Playing / Queue Viewer (`web/server.py`, `web/__init__.py`, `bot/client.py`, `shared/config.py`)**
+  - Added `WebViewer` (`aiohttp.web`) serving a live dark-mode dashboard at `/` and JSON state at `/api/status` (showing active players, artwork, live progress bar, loop/AI/24-7/filter badges, and upcoming queue).
+  - Configurable via `WEB_ENABLED` (default `true`), `WEB_HOST` (default `0.0.0.0`), and `WEB_PORT` (default `SERVER_PORT` or `8080`), with clean startup/shutdown in `Orion.setup_hook` and `Orion.close`.
+
+### Verification
+- Compiled modified modules with `py_compile` (`shared/config.py`, `web/__init__.py`, `web/server.py`, `bot/client.py`, `bot/ui/controls.py`, `bot/cogs/music.py`, `bot/cogs/events.py`, exit code `0`).
+- Verified `set_playing_status`, `clear_playing_status`, `GET /`, and `GET /api/status` (`STATUS & WEBVIEWER CHECKS PASSED`).
+
+---
+
 ## 2027-01-01 — Audio Filters (`/filter`), Auto-Leave & `/247` Mode
 
 Added real-time Lavalink audio filter presets, automatic disconnect when a voice channel is empty, and a persistent `/247` mode toggle.

@@ -7,13 +7,17 @@ from discord.ext import commands
 
 from bot.ui.controls import (
     MusicControls,
+    TimerView,
     apply_filter_preset,
     cancel_alone_timer,
     cancel_sleep_timer,
+    clear_playing_status,
+    refresh_now_playing_message,
     shuffle_player_queue,
     skip_feedback_label,
+    start_sleep_timer,
 )
-from bot.ui.embeds import build_queue_embed, now_playing_embed
+from bot.ui.embeds import build_queue_embed, build_timer_embed, now_playing_embed
 from engine.ai_radio import resolve_playable
 
 
@@ -99,44 +103,6 @@ class Music(commands.Cog):
         )
 
     # ── Sleep timer command group ─────────────────────────────────────────────
-    async def _sleep_timer_worker(
-        self,
-        vc: wavelink.Player,
-        delay_seconds: int,
-        channel: discord.abc.Messageable | None,
-    ) -> None:
-        try:
-            await asyncio.sleep(delay_seconds)
-            vc._sleep_timer_task = None
-            vc._sleep_timer_ends_at = None
-            if not vc.connected:
-                return
-
-            for attr in ("progress_task", "_ai_prefetch_task"):
-                task = getattr(vc, attr, None)
-                if task and not task.done():
-                    task.cancel()
-
-            last = getattr(vc, "last_msg", None)
-            if last:
-                try:
-                    await last.delete()
-                except Exception:
-                    pass
-
-            if vc.guild:
-                await self.bot.repo.clear_queue(vc.guild.id)
-            await vc.disconnect()
-
-            target = channel or getattr(vc, "home", None)
-            if target:
-                try:
-                    await target.send("⏲️ Sleep timer ended — disconnected from voice.")
-                except Exception:
-                    pass
-        except asyncio.CancelledError:
-            pass
-
     @timer_group.command(name="set", description="Stop playback and disconnect after N minutes")
     @app_commands.describe(minutes="Duration in minutes (1–1440)")
     async def timer_set(
@@ -148,17 +114,14 @@ class Music(commands.Cog):
         if not vc:
             return await interaction.response.send_message("Not connected.", ephemeral=True)
 
-        cancel_sleep_timer(vc)
-        delay_seconds = minutes * 60
-        vc._sleep_timer_ends_at = time.monotonic() + delay_seconds
-        vc._sleep_timer_task = asyncio.create_task(
-            self._sleep_timer_worker(vc, delay_seconds, interaction.channel)
+        start_sleep_timer(
+            self.bot, vc, minutes, interaction.channel, repo=self.bot.repo
         )
-        ends_unix = int(time.time()) + delay_seconds
-        unit = "minute" if minutes == 1 else "minutes"
         await interaction.response.send_message(
-            f"⏲️ Sleep timer set for **{minutes} {unit}** (ends <t:{ends_unix}:R>)."
+            embed=build_timer_embed(vc),
+            view=TimerView(vc, repo=self.bot.repo),
         )
+        await refresh_now_playing_message(vc, repo=self.bot.repo)
 
     @timer_group.command(name="status", description="Check remaining time on the sleep timer")
     async def timer_status(self, interaction: discord.Interaction):
@@ -166,24 +129,10 @@ class Music(commands.Cog):
         if not vc:
             return await interaction.response.send_message("Not connected.", ephemeral=True)
 
-        task = getattr(vc, "_sleep_timer_task", None)
-        ends_at = getattr(vc, "_sleep_timer_ends_at", None)
-        if not task or task.done() or ends_at is None:
-            return await interaction.response.send_message(
-                "⏲️ No sleep timer is currently active.", ephemeral=True
-            )
-
-        remaining = max(0, int(ends_at - time.monotonic()))
-        mins, secs = divmod(remaining, 60)
-        hours, mins = divmod(mins, 60)
-        parts = []
-        if hours:
-            parts.append(f"{hours}h")
-        if mins or hours:
-            parts.append(f"{mins}m")
-        parts.append(f"{secs}s")
         await interaction.response.send_message(
-            f"⏲️ Sleep timer active — **{' '.join(parts)}** remaining.", ephemeral=True
+            embed=build_timer_embed(vc),
+            view=TimerView(vc, repo=self.bot.repo),
+            ephemeral=True,
         )
 
     @timer_group.command(name="cancel", description="Cancel the active sleep timer")
@@ -196,6 +145,7 @@ class Music(commands.Cog):
                 "⚠️ No sleep timer is currently active.", ephemeral=True
             )
         await interaction.response.send_message("⏹️ Sleep timer **cancelled**.")
+        await refresh_now_playing_message(vc, repo=self.bot.repo)
 
     # ── Playback & queue commands ─────────────────────────────────────────────
     @app_commands.command(name="play", description="Play a song or playlist.")
@@ -390,6 +340,7 @@ class Music(commands.Cog):
                 pass
         cancel_sleep_timer(vc)
         cancel_alone_timer(vc)
+        await clear_playing_status(self.bot, vc)
         await self.bot.repo.clear_queue(interaction.guild.id)
         await vc.disconnect()
         await interaction.response.send_message("Disconnected.")

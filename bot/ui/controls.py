@@ -1,7 +1,13 @@
+import asyncio
+import time
 import discord
 import wavelink
 
-from bot.ui.embeds import build_queue_embed, format_now_playing_description
+from bot.ui.embeds import (
+    build_queue_embed,
+    build_timer_embed,
+    format_now_playing_description,
+)
 from db.analytics import log_event
 from db.queue_repo import QueueRepository
 from engine.lyrics import fetch_lyrics
@@ -140,10 +146,104 @@ def cancel_sleep_timer(player: wavelink.Player) -> bool:
     task = getattr(player, "_sleep_timer_task", None)
     player._sleep_timer_task = None
     player._sleep_timer_ends_at = None
+    player._sleep_timer_ends_unix = None
     if task and not task.done():
         task.cancel()
         return True
     return False
+
+
+async def _sleep_timer_worker(
+    bot: discord.Client,
+    vc: wavelink.Player,
+    delay_seconds: int,
+    channel: discord.abc.Messageable | None,
+    repo: QueueRepository | None = None,
+) -> None:
+    try:
+        await asyncio.sleep(delay_seconds)
+        vc._sleep_timer_task = None
+        vc._sleep_timer_ends_at = None
+        vc._sleep_timer_ends_unix = None
+        if not vc.connected:
+            return
+
+        for attr in ("progress_task", "_ai_prefetch_task"):
+            task = getattr(vc, attr, None)
+            if task and not task.done():
+                task.cancel()
+
+        last = getattr(vc, "last_msg", None)
+        if last:
+            try:
+                await last.delete()
+            except Exception:
+                pass
+
+        if repo and vc.guild:
+            await repo.clear_queue(vc.guild.id)
+        await clear_playing_status(bot, vc)
+        await vc.disconnect()
+
+        target = channel or getattr(vc, "home", None)
+        if target:
+            try:
+                await target.send("⏲️ Sleep timer ended — disconnected from voice.")
+            except Exception:
+                pass
+    except asyncio.CancelledError:
+        pass
+
+
+def start_sleep_timer(
+    bot: discord.Client,
+    player: wavelink.Player,
+    minutes: int,
+    channel: discord.abc.Messageable | None,
+    repo: QueueRepository | None = None,
+) -> int:
+    """Start (or replace) a sleep timer on the player and return the Unix end timestamp."""
+    cancel_sleep_timer(player)
+    delay_seconds = minutes * 60
+    ends_unix = int(time.time()) + delay_seconds
+    player._sleep_timer_ends_at = time.monotonic() + delay_seconds
+    player._sleep_timer_ends_unix = ends_unix
+    player._sleep_timer_task = asyncio.create_task(
+        _sleep_timer_worker(bot, player, delay_seconds, channel, repo=repo)
+    )
+    return ends_unix
+
+
+async def refresh_now_playing_message(
+    player: wavelink.Player,
+    repo: QueueRepository | None = None,
+) -> None:
+    """Refresh the Now Playing embed and timer button state if a message is attached."""
+    msg = getattr(player, "last_msg", None)
+    track = getattr(player, "current", None)
+    if not msg or not track or not getattr(msg, "embeds", None):
+        return
+    try:
+        embed = msg.embeds[0]
+        embed.description = format_now_playing_description(
+            track,
+            player.position,
+            paused=player.paused,
+            active_filter=getattr(player, "active_filter", "off"),
+            sleep_timer_unix=getattr(player, "_sleep_timer_ends_unix", None),
+        )
+        view = MusicControls(player, repo=repo)
+        if getattr(player, "loop_mode", "OFF") == "SONG":
+            for child in view.children:
+                if getattr(child, "custom_id", None) == "loop":
+                    child.label, child.style = "🔂 Song On", discord.ButtonStyle.success
+        if getattr(player, "ai_mode", False):
+            for child in view.children:
+                if getattr(child, "custom_id", None) == "ai_mode":
+                    child.label, child.style = "🤖 AI On", discord.ButtonStyle.success
+        await msg.edit(embed=embed, view=view)
+    except Exception:
+        pass
 
 
 def cancel_alone_timer(player: wavelink.Player) -> bool:
@@ -154,6 +254,52 @@ def cancel_alone_timer(player: wavelink.Player) -> bool:
         task.cancel()
         return True
     return False
+
+
+async def set_playing_status(
+    bot: discord.Client,
+    player: wavelink.Player,
+    track: wavelink.Playable,
+) -> None:
+    """Update bot presence and voice channel status for the currently playing track."""
+    text = f"🎵 {track.title} — {track.author}"
+    try:
+        await bot.change_presence(
+            activity=discord.Activity(
+                type=discord.ActivityType.listening,
+                name=f"{track.title} — {track.author}"[:128],
+            )
+        )
+    except Exception:
+        pass
+    channel = getattr(player, "channel", None)
+    if isinstance(channel, discord.VoiceChannel):
+        try:
+            await channel.edit(status=text[:500])
+        except Exception:
+            pass
+
+
+async def clear_playing_status(
+    bot: discord.Client,
+    player: wavelink.Player | None = None,
+) -> None:
+    """Clear voice channel status and reset bot presence if nothing else is playing."""
+    channel = getattr(player, "channel", None) if player else None
+    if isinstance(channel, discord.VoiceChannel):
+        try:
+            await channel.edit(status=None)
+        except Exception:
+            pass
+    try:
+        still_playing = any(
+            getattr(vc, "playing", False) and vc is not player
+            for vc in getattr(bot, "voice_clients", [])
+        )
+        if not still_playing:
+            await bot.change_presence(activity=None)
+    except Exception:
+        pass
 
 
 def skip_feedback_label(loop_mode: str, ai_mode: bool) -> str:
@@ -175,10 +321,17 @@ class MusicControls(discord.ui.View):
         self.player = player
         self.repo = repo
         active = getattr(player, "active_filter", "off")
+        timer_task = getattr(player, "_sleep_timer_task", None)
+        timer_active = bool(timer_task and not timer_task.done())
         for child in self.children:
             if isinstance(child, discord.ui.Select) and child.custom_id == "filter_select":
                 for opt in child.options:
                     opt.default = opt.value == active
+            elif isinstance(child, discord.ui.Button) and child.custom_id == "timer_btn":
+                if timer_active:
+                    child.label, child.style = "⏲️ Timer On", discord.ButtonStyle.success
+                else:
+                    child.label, child.style = "⏲️ Timer", discord.ButtonStyle.secondary
 
     def _ev(self, interaction: discord.Interaction, event: str) -> None:
         log_event(
@@ -211,6 +364,7 @@ class MusicControls(discord.ui.View):
                     self.player.position,
                     paused=is_now_paused,
                     active_filter=getattr(self.player, "active_filter", "off"),
+                    sleep_timer_unix=getattr(self.player, "_sleep_timer_ends_unix", None),
                 )
                 await interaction.response.edit_message(embed=embed, view=self)
             else:
@@ -330,6 +484,13 @@ class MusicControls(discord.ui.View):
         except Exception as e:
             log.error(f"[shuffle_btn] {e}")
 
+    @discord.ui.button(label="⏲️ Timer", style=discord.ButtonStyle.secondary, custom_id="timer_btn")
+    async def timer_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        view = TimerView(self.player, repo=self.repo)
+        await interaction.response.send_message(
+            embed=build_timer_embed(self.player), view=view, ephemeral=True
+        )
+
     @discord.ui.button(label="⏹ Disconnect", style=discord.ButtonStyle.danger, custom_id="disconnect")
     async def stop_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
         try:
@@ -340,6 +501,7 @@ class MusicControls(discord.ui.View):
                 pass
             cancel_sleep_timer(self.player)
             cancel_alone_timer(self.player)
+            await clear_playing_status(interaction.client, self.player)
             if self.repo and interaction.guild:
                 await self.repo.clear_queue(interaction.guild.id)
             await self.player.disconnect()
@@ -389,6 +551,7 @@ class MusicControls(discord.ui.View):
                     self.player.position,
                     paused=self.player.paused,
                     active_filter=chosen,
+                    sleep_timer_unix=getattr(self.player, "_sleep_timer_ends_unix", None),
                 )
                 await interaction.message.edit(embed=embed, view=self)
             elif interaction.message:
@@ -397,3 +560,53 @@ class MusicControls(discord.ui.View):
             self._ev(interaction, f"filter_{chosen}")
         except Exception as e:
             log.error(f"[filter_select] {e}")
+
+
+class TimerView(discord.ui.View):
+    """Interactive quick-set sleep timer controls."""
+
+    def __init__(self, player: wavelink.Player, repo: QueueRepository | None = None):
+        super().__init__(timeout=120)
+        self.player = player
+        self.repo = repo
+
+    async def _set_minutes(self, interaction: discord.Interaction, minutes: int) -> None:
+        if not self.player.connected:
+            return await interaction.response.send_message("Not connected.", ephemeral=True)
+        start_sleep_timer(
+            interaction.client,
+            self.player,
+            minutes,
+            interaction.channel,
+            repo=self.repo,
+        )
+        await interaction.response.edit_message(
+            embed=build_timer_embed(self.player), view=self
+        )
+        await refresh_now_playing_message(self.player, repo=self.repo)
+
+    @discord.ui.button(label="15m", style=discord.ButtonStyle.secondary)
+    async def timer_15(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._set_minutes(interaction, 15)
+
+    @discord.ui.button(label="30m", style=discord.ButtonStyle.secondary)
+    async def timer_30(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._set_minutes(interaction, 30)
+
+    @discord.ui.button(label="45m", style=discord.ButtonStyle.secondary)
+    async def timer_45(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._set_minutes(interaction, 45)
+
+    @discord.ui.button(label="60m", style=discord.ButtonStyle.secondary)
+    async def timer_60(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._set_minutes(interaction, 60)
+
+    @discord.ui.button(label="⏹ Cancel", style=discord.ButtonStyle.danger)
+    async def timer_cancel_btn(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        cancel_sleep_timer(self.player)
+        await interaction.response.edit_message(
+            embed=build_timer_embed(self.player), view=self
+        )
+        await refresh_now_playing_message(self.player, repo=self.repo)
