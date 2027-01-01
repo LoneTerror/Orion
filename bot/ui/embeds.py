@@ -5,30 +5,53 @@ import wavelink
 from shared.utils import create_progress_bar, format_time
 
 
+FILTER_LABELS: dict[str, str] = {
+    "off": "Off",
+    "bassboost": "Bass Boost",
+    "nightcore": "Nightcore",
+    "vaporwave": "Vaporwave",
+    "8d": "8D",
+    "karaoke": "Karaoke",
+}
+
+
 def format_now_playing_description(
     track: wavelink.Playable,
     current_ms: int | float = 0,
     paused: bool = False,
+    active_filter: str = "off",
 ) -> str:
     """Build the description text for the Now Playing embed."""
     requester = getattr(track.extras, "requester_mention", "Unknown")
     total_ms = track.length
     status_text = " **(PAUSED)**" if paused else ""
+    filter_line = (
+        f"🎛️ **Filter:** {FILTER_LABELS.get(active_filter, active_filter.title())}\n"
+        if active_filter and active_filter != "off"
+        else ""
+    )
     return (
         f"**{track.title}**\n\n"
         f"<:Orion_User:1389189744625188884> **Requested by:** {requester}\n"
         f"<:Orion_Timer:1386211890774151219> **Music Duration:** {format_time(total_ms)}\n"
-        f"<:Orion_Partner:1386212658453151815> **Music Author:** {track.author}\n\n"
+        f"<:Orion_Partner:1386212658453151815> **Music Author:** {track.author}\n"
+        f"{filter_line}\n"
         f"`{format_time(current_ms)} / {format_time(total_ms)}`{status_text}\n"
         f"{create_progress_bar(current_ms, total_ms)}"
     )
 
 
-def now_playing_embed(track: wavelink.Playable, current_ms: int | float = 0) -> discord.Embed:
+def now_playing_embed(
+    track: wavelink.Playable,
+    current_ms: int | float = 0,
+    active_filter: str = "off",
+) -> discord.Embed:
     """Create the Now Playing embed for a track."""
     embed = discord.Embed(
         title="<a:Orion_VinylRecord:1386211619410804756>    Now Playing",
-        description=format_now_playing_description(track, current_ms),
+        description=format_now_playing_description(
+            track, current_ms, active_filter=active_filter
+        ),
         color=discord.Color.green(),
     )
     if track.artwork:
@@ -84,7 +107,11 @@ async def update_progress_task(player: wavelink.Player) -> None:
                     break
 
                 track = player.current
-                desc = format_now_playing_description(track, player.position)
+                desc = format_now_playing_description(
+                    track,
+                    player.position,
+                    active_filter=getattr(player, "active_filter", "off"),
+                )
                 try:
                     embed = msg.embeds[0]
                     embed.description = desc

@@ -7,6 +7,7 @@ from discord.ext import commands
 
 from bot.ui.controls import (
     MusicControls,
+    apply_filter_preset,
     cancel_alone_timer,
     cancel_sleep_timer,
     shuffle_player_queue,
@@ -417,27 +418,7 @@ class Music(commands.Cog):
             )
 
         await interaction.response.defer()
-        filters = wavelink.Filters()
-        if preset.value == "bassboost":
-            filters.equalizer.set(
-                bands=[
-                    {"band": 0, "gain": 0.2},
-                    {"band": 1, "gain": 0.15},
-                    {"band": 2, "gain": 0.1},
-                    {"band": 3, "gain": 0.05},
-                ]
-            )
-        elif preset.value == "nightcore":
-            filters.timescale.set(speed=1.25, pitch=1.25, rate=1.0)
-        elif preset.value == "vaporwave":
-            filters.timescale.set(speed=0.85, pitch=0.85, rate=1.0)
-        elif preset.value == "8d":
-            filters.rotation.set(rotation_hz=0.2)
-        elif preset.value == "karaoke":
-            filters.karaoke.set(level=1.0, mono_level=1.0, filter_band=220.0, filter_width=100.0)
-
-        await vc.set_filters(filters, seek=True)
-        vc.active_filter = preset.value
+        await apply_filter_preset(vc, preset.value)
         if preset.value == "off":
             await interaction.followup.send("🎛️ Audio filter **reset**.")
         else:
