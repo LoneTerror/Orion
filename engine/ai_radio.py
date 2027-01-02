@@ -14,10 +14,22 @@ async def resolve_playable(track: TrackDTO, engine: MusicEngine) -> wavelink.Pla
         playable = track.raw
     else:
         target = track.stream_url or await engine.resolve_stream(track.uri) or track.uri
-        found = await wavelink.Playable.search(target)
-        if not found:
+        found = None
+        if target:
+            try:
+                found = await wavelink.Playable.search(target)
+            except wavelink.LavalinkLoadException as e:
+                log.warning(f"[Resolve] Direct load failed for {target!r}: {e}")
+        if found:
+            playable = found.tracks[0] if isinstance(found, wavelink.Playlist) else found[0]
+        elif track.title:
+            fallback_query = f"{track.title} {track.author}".strip()
+            resp = await engine.search(fallback_query)
+            if not resp.tracks or not isinstance(resp.tracks[0].raw, wavelink.Playable):
+                return None
+            playable = resp.tracks[0].raw
+        else:
             return None
-        playable = found.tracks[0] if isinstance(found, wavelink.Playlist) else found[0]
 
     playable.extras = {
         "requester_name": track.requester_name,
